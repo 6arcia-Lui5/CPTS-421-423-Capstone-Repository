@@ -78,4 +78,10 @@ In the subsequent layout pass, the duplicate Signet Ring preview puts “View ex
 
 The clarity tour also follows a spreadsheet containing the Met’s *Marble plaque with funerary inscription* (X.248.1). Mapping “Museum medium” to “Materials” and previewing the row leaves the demo catalog at 19 artifacts. Confirming the import adds the twentieth record, where the researcher can verify the accession and material. This example starts at “Upload a spreadsheet.”
 
+### November 25 map coverage and hosted release
+
+Four of the seven sources previously supplied no production place or findspot, so their imports could never appear on the map. Minneapolis now supplies its recorded country, Cleveland the leading place of its culture statement when recognized (the full statement stays in source facts), and I.Sicily its EpiDoc place of origin with gazetteer links and coordinates. Met objects with the location roles “Found” and “Attributed to” are now placed. A label such as “Tarragona, Spain” maps through its country part; labels that name different countries stay unmapped. SMK supplies no place.
+
+A cached sample of 161 live records from all seven sources (up to 25 per source from keyword searches, and 21 spread I.Sicily IDs) went from 39 to 113 mapped records. All 74 newly placed records were checked against their source country. Records already saved in the catalog keep their stored places. The six still unmapped labels, including “Egypt or Syria”, “Macedonia” and “Korea”, are ambiguous on a present-day map. The hosted catalog, API and date/region service were deployed with migrations 004–006 on November 25.
+
 Filming the Cabra photo reader exposed a layout issue with long machine readings. An uninterrupted string of uncertain letters could push the comparison beyond the right edge. Short alternatives now appear in full. Long alternatives open on demand and wrap inside the panel. The researcher can inspect the full raw reading and download its evidence, even when they keep the catalog inscription. A browser test checks both expansion and selection at widths of 1280, 390 and 320 pixels.

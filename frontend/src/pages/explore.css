@@ -44,4 +44,4 @@
 .atlas-results li a { width: fit-content; font-weight: 600; overflow-wrap: anywhere; }
 .atlas-results li span { overflow-wrap: anywhere; }
 .atlas-results nav { align-items: center; margin-top: .8rem; }
-@media(max-width: 760px) { .atlas-panel { grid-template-columns: 1fr; } .atlas-places { border-left: 0; border-top: 1px solid #d7d4cf; } .atlas-region-list { max-height: 9rem; } .atlas-filters { grid-template-columns: 1fr 1fr; } .atlas-help { grid-row: 3; } .atlas-filters button { grid-column: 1 / -1; } }
+@media(max-width: 760px) { .atlas-panel { grid-template-columns: 1fr; } .atlas-places { border-left: 0; border-top: 1px solid #d7d4cf; } .atlas-region-list { max-height: 9rem; } .atlas-filters { grid-template-columns: 1fr 1fr; } .atlas-filters > label:nth-child(-n+2) { grid-column: 1 / -1; } .atlas-help { grid-row: 4; } .atlas-filters button { grid-column: 1 / -1; } }
