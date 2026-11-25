@@ -132,7 +132,7 @@ test("search, record details and object types work with an approved account", as
   test.skip(!records.length, "Search needs an existing catalog record.");
   const record = records[0];
 
-  await page.getByRole("link", { name: "Search", exact: true }).click();
+  await page.getByRole("link", { name: "Catalog", exact: true }).click();
   await page.getByPlaceholder("Search records...").fill(record.itemName);
   const searchPromise = page.waitForResponse(response =>
     response.url().startsWith(apiUrl + "/research/records?") && new URL(response.url()).searchParams.get('q') === record.itemName && response.request().method() === "GET");
@@ -149,7 +149,8 @@ test("search, record details and object types work with an approved account", as
 
   const typesPromise = page.waitForResponse(response =>
     response.url() === apiUrl + "/object-types" && response.request().method() === "GET");
-  await page.getByRole("link", { name: "New Record", exact: true }).click();
+  await page.getByRole("button", { name: "Add artifacts", exact: true }).click();
+  await page.getByRole("link", { name: "New record", exact: true }).click();
   const types = await typesPromise;
   expect(types.status()).toBe(200);
   expect(Array.isArray(await types.json())).toBe(true);
@@ -215,7 +216,8 @@ for (const account of accounts) {
     await login(page, account);
     await expect(page).toHaveURL(/\/profile$/);
     await expect(page.getByRole("heading", { name: "My Records" })).toBeVisible();
-    await page.getByRole("link", { name: "New Record", exact: true }).click();
+    await page.getByRole("button", { name: "Add artifacts", exact: true }).click();
+    await page.getByRole("link", { name: "New record", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Manually enter a new record" })).toBeVisible();
     await page.locator(".cl-userButtonTrigger").click();
     await page.getByText("Sign out", { exact: true }).click();
@@ -319,7 +321,8 @@ test("create, edit, reload and review multiple inscriptions against the real iso
   const saved = await (await request.get(apiUrl + `/records/${created.id}`, { headers })).json();
   expect(saved.inscriptions.map(entry => entry.id).sort()).toEqual(ids);
   expect(saved.inscriptions).toHaveLength(2);
-  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  await page.getByRole("button", { name: "Open user menu" }).click();
+  await page.getByText("Profile", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Corrected workflow artifact", exact: true })).toBeVisible();
   await page.goto(`/record/${created.id}`);
   await page.route(apiUrl + `/ml/records/${created.id}/check`, route => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "ML service unavailable" }) }));

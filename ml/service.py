@@ -15,8 +15,10 @@ The Express backend can call /check when a record is created or edited
 and store the flags for review.
 """
 import json
+import os
 from pathlib import Path
 from typing import List, Optional
+import warnings
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,12 +26,23 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from predictor import Predictor, prepare_text
+from edh_parallels import EdhParallels
 
 HERE = Path(__file__).parent
 app = FastAPI(title="Handheld Words ML", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+# Requests score one inscription at a time. Leave explicit deployment thread settings in control.
+if (HERE / "models" / "deep.pt").is_file() and not (os.getenv("OMP_NUM_THREADS") or os.getenv("MKL_NUM_THREADS")):
+    import torch
+    torch.set_num_threads(1)
+
 predictors = {"deep": Predictor("deep"), "baseline": Predictor("baseline")}
+try:
+    parallels = EdhParallels(predictors["deep"].base["vec"])
+except FileNotFoundError:
+    warnings.warn("EDH reference corpus missing. Text parallels are unavailable.", RuntimeWarning)
+    parallels = None
 
 
 class TextIn(BaseModel):
@@ -50,6 +63,8 @@ class RecordIn(TextIn):
     not_before: Optional[int] = Field(None, description="Listed earliest year; BCE is negative")
     not_after: Optional[int] = Field(None, description="Listed latest year; BCE is negative")
     region: Optional[str] = None
+    include_parallels: bool = False
+    exclude_edh_id: Optional[str] = Field(None, pattern=r"^HD\d{6}$")
 
 
 class BatchIn(BaseModel):
@@ -82,6 +97,8 @@ def predict(body: TextIn):
 def check(body: RecordIn):
     out = get(body.model).check(body.text, body.not_before, body.not_after, body.region)
     out["id"] = body.id
+    if body.include_parallels:
+        out["edh_parallels"] = parallels.lookup(out, body.exclude_edh_id) if parallels else None
     return out
 
 
@@ -89,9 +106,10 @@ def check(body: RecordIn):
 def check_batch(body: BatchIn):
     results = []
     for r in body.records:
-        out = get(r.model).check(r.text, r.not_before, r.not_after, r.region)
+        out = check(r)
         results.append({"id": r.id, "flagged": out["flagged"], "flags": out["flags"],
-                        "date": out["date"], "region": out["region"]})
+                        "date": out["date"], "region": out["region"],
+                        **({"edh_parallels": out["edh_parallels"]} if r.include_parallels else {})})
     return {"n": len(results), "n_flagged": sum(r["flagged"] for r in results), "results": results}
 
 

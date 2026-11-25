@@ -24,6 +24,13 @@ test('search parser validates signed dates, repeated values, bounded paging and 
     for (const sort of ['newest', 'oldest', 'title', 'updated'])
         assert.match(parseSearch({ sort }, 'x').order, /r.id/);
 });
+test('Chicago attribution links use the institution and a numeric authority identifier', () => {
+    const result = parseSearch({ chicagoArtist: '456', dateFrom: '-20' }, 'reader');
+    assert.match(result.where, /r.source_provider='chicago'/);
+    assert.match(result.where, /'attribution'->'ids' @>/);
+    assert.deepEqual(result.values, ['[456]', -20]);
+    for (const value of ['-1', 'abc', '1,2']) assert.throws(() => parseSearch({ chicagoArtist: value }, 'reader'));
+});
 test('SQL payloads remain values and wildcard characters are literal full-text terms', () => {
     const attack = "' OR 1=1 -- %_";
     const s = parseSearch({ q: attack, museum: attack }, 'x');

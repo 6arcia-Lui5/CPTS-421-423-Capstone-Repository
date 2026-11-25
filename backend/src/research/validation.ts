@@ -96,6 +96,10 @@ export function parseSearch(q: any, userId: string) {
                 throw new ApiError(400, "Invalid review status");
             conditions.push(`r.${c}=${bind(text(q[k], 500))}`);
         }
+    if (q.chicagoArtist !== undefined) {
+        if (!/^[1-9]\d{0,9}$/.test(q.chicagoArtist)) throw new ApiError(400, "Invalid Chicago artist ID");
+        conditions.push(`(r.source_provider='chicago' AND r.source_provenance->'attribution'->'ids' @> ${bind(JSON.stringify([Number(q.chicagoArtist)]))}::jsonb)`);
+    }
     for (const k of ["language", "script"])
         if (q[k])
             conditions.push(`EXISTS(SELECT 1 FROM inscriptions i WHERE i.record_id=r.id AND i.${k}=${bind(text(q[k], 500))})`);

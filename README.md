@@ -8,11 +8,16 @@ The app also offers photo-transcription drafts and date/region suggestions. Thes
 
 ## What you can do
 
+The [product plan and pilot results](docs/product-refinement-plan.md) cover the new navigation, source imports, map coverage, attribution, and the next researcher review.
+
+- **Explore place and time.** Select a location role, a period and a map region. Open the matching objects or inspect their Chicago attributions.
+- **Exchange transcriptions.** Download a saved reading as EpiDoc XML, with case, combining marks, line breaks and source credit.
+
 - **Find artifacts:** search metadata, original inscriptions and translations; filter by museum, material, language, script, place, source, object type, research status and date range.
 - **Record research:** create incomplete drafts, edit metadata, and save multiple inscriptions with their language, script and optional translation.
 - **Organize and export:** group artifacts into personal research collections and download filtered or selected records as CSV or JSON.
-- **Import records:** preview CSV/Excel mappings or selected Metropolitan Museum of Art and Cleveland Museum of Art records before saving. Imports retain source details and leave missing facts unknown.
-- **Review museum discoveries:** maintain a personal Keep/Dismiss list from known Met or Cleveland object IDs, with durable one-step undo. Catalog imports remain separate. See [discovery decisions](docs/feature-discovery-decisions.md).
+- **Import records.** Search the Met, Cleveland, Chicago, Heidelberg, Minneapolis, and SMK in Denmark. Look up an I.Sicily edition by inscription ID, or upload a CSV/Excel file. Preview the results and save drafts to the catalog or directly into one of your collections. Open a source-backed record in either place and choose **Compare with current source** to check the saved values against the institution’s latest response.
+- **Review museum discoveries:** search the four external sources by keyword in batches of up to 25, browse result pages, and maintain a personal Keep/Dismiss list with durable one-step undo. Catalog imports remain separate. See [discovery decisions](docs/feature-discovery-decisions.md).
 - **Manage photographs:** attach source links or store permitted originals with captions, credits and licenses. Multiple views, primary-image selection and original downloads are supported.
 - **Review submissions:** administrators and trusted reviewers approve records or request changes. Editorial approval is separate from scholarly certainty.
 - **Track changes:** inspect revision history and restore earlier research data. Conflicting edits are rejected so one researcher does not silently overwrite another's work.

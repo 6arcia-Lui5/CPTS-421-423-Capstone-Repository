@@ -1,46 +1,67 @@
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation } from "react-router";
 import { UserButton, useAuth } from "@clerk/react";
-import { DraftingCompassIcon, PlusIcon, UserIcon, Search, FolderIcon, UploadIcon, ClipboardCheckIcon, ListFilterIcon } from "lucide-react";
-import { useResearchAccess } from '../../hooks/useResearchAccess';
+import { ChevronDown, DraftingCompass, FilePlus, Plus, Upload, UserRound } from "lucide-react";
+import { useResearchAccess } from "../../hooks/useResearchAccess";
+
+function AddArtifacts() {
+  const [open, setOpen] = useState(false);
+  const container = useRef(null);
+  const toggle = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = event => {
+      if (!container.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+  return <div ref={container} className="add-artifacts">
+    <button type="button" className="add-toggle" aria-expanded={open} aria-controls="add-artifact-links" ref={toggle} onClick={() => setOpen(value => !value)}>
+      <Plus size={15} aria-hidden="true" /> Add artifacts <ChevronDown size={13} aria-hidden="true" />
+    </button>
+    <div id="add-artifact-links" className="add-links" hidden={!open}>
+      <Link to="/create" onClick={() => setOpen(false)}><FilePlus size={17} aria-hidden="true" /> New record</Link>
+      <Link to="/import" onClick={() => setOpen(false)}><Upload size={17} aria-hidden="true" /> Import records</Link>
+    </div>
+  </div>;
+}
 
 export default function Navbar() {
   const { isLoaded, isSignedIn } = useAuth();
   const access = useResearchAccess();
-  return (
-    <header className="navbar bg-purple-950 text-secondary">
-      <nav aria-label="Main navigation" className="max-w-5xl mx-auto w-full px-4 flex flex-wrap items-center justify-between gap-3 py-2">
-        <Link to="/" className="flex items-center gap-2">
-          <DraftingCompassIcon className="size-5 text-primary" aria-hidden="true" />
-          <span className="text-lg font-bold font-serif uppercase">The Artifact Site</span>
-        </Link>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          {isLoaded && (isSignedIn ? (
-            <>
-              <Link to="/search" aria-label="Search" className="btn btn-ghost btn-sm gap-1">
-                <Search className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Search</span>
-              </Link>
-              <Link to="/collections" aria-label="Collections" className="btn btn-ghost btn-sm gap-1"><FolderIcon className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Collections</span></Link>
-              <Link to="/import" aria-label="Import records" className="btn btn-ghost btn-sm gap-1"><UploadIcon className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Import</span></Link>
-              <Link to="/discoveries" aria-label="Museum discoveries" className="btn btn-ghost btn-sm gap-1"><ListFilterIcon className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Discoveries</span></Link>
-              {access.data?.canReview && <Link to="/review" aria-label="Review submissions" className="btn btn-ghost btn-sm gap-1"><ClipboardCheckIcon className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Review</span></Link>}
-              <Link to="/create" className="btn btn-primary btn-sm gap-1">
-                <PlusIcon className="size-4" aria-hidden="true" /> New Record
-              </Link>
-              <Link to="/profile" aria-label="Profile" className="btn btn-ghost btn-sm gap-1">
-                <UserIcon className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Profile</span>
-              </Link>
-              <UserButton />
-            </>
-          ) : (
-            <>
-              <Link to="/login" className="btn btn-ghost btn-sm">Sign in</Link>
-              {import.meta.env.DEV && <Link to="/signup" className="btn btn-primary btn-sm">Sign up</Link>}
-            </>
-          ))}
+  const { pathname } = useLocation();
+  const inCatalog = ["/", "/search", "/explore"].includes(pathname);
+  return <header className="catalog-masthead">
+    <a className="skip-catalog" href="#main-content">Skip to content</a>
+    <nav aria-label="Main navigation" className="catalog-nav">
+      <Link to="/" className="catalog-brand"><DraftingCompass size={22} aria-hidden="true" />The Artifact Site</Link>
+      {isLoaded && isSignedIn && <>
+        <div className="catalog-sections">
+          <Link to="/search" className={inCatalog ? "active" : undefined}
+            aria-current={inCatalog ? (pathname === "/search" ? "page" : "location") : undefined}>Catalog</Link>
+          <NavLink to="/discoveries">Discoveries</NavLink>
+          <NavLink to="/collections">Collections</NavLink>
+          {access.data?.canReview && <NavLink to="/review" aria-label="Review submissions">Review</NavLink>}
         </div>
-      </nav>
-    </header>
-  );
+        <div className="catalog-account">
+          <AddArtifacts key={pathname} />
+          <UserButton><UserButton.MenuItems><UserButton.Link label="Profile" labelIcon={<UserRound size={16} />} href="/profile" /></UserButton.MenuItems></UserButton>
+        </div>
+      </>}
+      {isLoaded && !isSignedIn && <div className="catalog-account"><Link to="/login">Sign in</Link>{import.meta.env.DEV && <Link to="/signup">Sign up</Link>}</div>}
+    </nav>
+  </header>;
 }

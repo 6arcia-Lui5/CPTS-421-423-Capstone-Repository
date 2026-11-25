@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { ApiError, uuid } from "./validation";
 import { transaction } from "./database";
 import { museumRows } from "./sources";
+import { canonicalObjectId, isProvider } from "./collectionSources";
 
 export const DISCOVERY_LIMIT = 1000;
 const pageSize = 25;
@@ -13,10 +14,12 @@ const selection = `id,source_provider AS "sourceProvider",source_object_id AS "s
 
 export function discoveryInput(body: any): { provider: string; ids: string[] } {
     const provider = body?.sourceProvider, ids = body?.objectIds;
-    if (!["met", "cleveland"].includes(provider) || !Array.isArray(ids) || ids.length < 1 || ids.length > 25 ||
-        ids.some(id => typeof id !== "string" || !/^\d{1,10}$/.test(id) || Number(id) < 1))
-        throw new ApiError(400, "Choose a museum and 1–25 positive numeric object IDs.");
-    return { provider, ids: [...new Set(ids.map(id => String(Number(id))))] };
+    if (!isProvider(provider) || !Array.isArray(ids) || ids.length < 1 || ids.length > 25)
+        throw new ApiError(400, "Choose a museum or database and 1–25 object IDs.");
+    const canonical = ids.map(id => canonicalObjectId(provider, id));
+    if (!canonical.every((id): id is string => id !== null))
+        throw new ApiError(400, "Use valid IDs for the selected museum or database.");
+    return { provider, ids: [...new Set(canonical)] };
 }
 const short = (value: unknown, max: number) => typeof value === "string" && value.trim()
     ? [...value.trim()].slice(0, max).join("") : null;

@@ -14,6 +14,8 @@ For known museum objects, importing cited catalog facts is cheaper and more defe
 
 ## Cheap retrieval layer: measured improvement
 
+The catalog now offers a separately labeled estimate with links to Heidelberg parallels. The November evaluation compares the delivered implementation on two ID ranges using the local neural ensemble and the baseline checkpoint packaged for hosting. [Measured results](ml-heidelberg-parallels.md)
+
 An exploratory index contains 7,743 unique region-labelled training texts from the reconstructed fixed EDH subset. It uses the existing character TF-IDF vectorizer, cosine similarity and similarity-weighted neighbor votes. Only training records enter the index. Neighbor count and blend weight were selected on 948 deduplicated labelled validation records, then frozen for the 1,023-record test. The selected combination uses ten neighbors and an equal blend with the current model.
 
 | Region prediction on the same test records | Correct first choice | Correct region in top three |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applicationImageUrl, createRestoreSelection, formatBytes, imagePreviewUrl, importProgressIssue, MAX_IMPORT_BYTES, parseObjectIds, safeHttpUrl, selectableRows, validateImageFile, validateImportFile } from '../lib/ingestApi.js';
+import { applicationImageUrl, chicagoPhotoUrl, createRestoreSelection, formatBytes, imagePreviewUrl, importProgressIssue, MAX_IMPORT_BYTES, parseObjectIds, safeHttpUrl, selectableRows, validateImageFile, validateImportFile } from '../lib/ingestApi.js';
 
 test('CSV/XLSX input rejects unsupported, empty, and oversized files before upload', () => {
   assert.equal(validateImportFile({ name: 'catalog.CSV', size: MAX_IMPORT_BYTES }), '');
@@ -14,6 +14,18 @@ test('source object IDs preserve order, deduplicate, and reject invalid or unbou
   assert.deepEqual(parseObjectIds('123, 456\n123;789'), ['123', '456', '789']);
   for (const text of ['', '0', '-2', '1.5', 'cat', '9e2', '10000000000', '9007199254740992', Array.from({ length: 26 }, (_, i) => i + 1).join(',')]) assert.throws(() => parseObjectIds(text));
 });
+test('SMK object numbers keep their case, spaces and slashes when pasted together', () => {
+  assert.deepEqual(parseObjectIds('KMS6086; KKSgb15513 verso\nKKSgb22167/8,KMS6086', 'smk'),
+    ['KMS6086', 'KKSgb15513 verso', 'KKSgb22167/8']);
+  for (const bad of ['', '../private', 'KMS?2', 'a'.repeat(101), Array.from({ length: 26 }, (_, i) => 'KMS' + i).join(',')])
+    assert.throws(() => parseObjectIds(bad, 'smk'));
+});
+
+test('I.Sicily IDs retain their namespace when entered alongside numeric shorthand', () => {
+  assert.deepEqual(parseObjectIds('312, isic000612 ISic312', 'isicily'), ['ISic000312', 'ISic000612']);
+  for (const input of ['HD000312', 'ISic000000', 'ISic0000612']) assert.throws(() => parseObjectIds(input, 'isicily'));
+});
+
 test('default selection excludes duplicates and invalid rows without modifying preview data', () => {
   const rows = [{ rowNumber: 1, data: { itemName: 'New' } }, { rowNumber: 2, errors: ['Missing title'] }, { rowNumber: 3, duplicateRecordId: 'existing' }, { rowNumber: 4, duplicate: true }, { rowNumber: 5, warnings: ['Unknown date'] }, { rowNumber: 6, state: 'imported' }, { rowNumber: 7, state: 'skipped' }, { rowNumber: 8, state: 'processing' }];
   const before = JSON.stringify(rows);
@@ -40,6 +52,17 @@ test('quota formatting keeps zero separate from unknown storage', () => {
   assert.equal(formatBytes(1024), '1.0 KiB');
   assert.equal(formatBytes(MAX_IMPORT_BYTES), '4.0 MiB');
   assert.equal(formatBytes(null), 'Unknown');
+});
+test('Chicago cards and discovery results request the exact published photograph; other views keep their sources', () => {
+  const uuid = '939f8e2a-3ddd-eeb3-c733-c1fab69b7ad2';
+  const source = `https://www.artic.edu/iiif/2/${uuid}/full/843,/0/default.jpg`;
+  const route = `/api/research/source-images/chicago/113568?imageId=${uuid}`;
+  assert.equal(chicagoPhotoUrl({sourceProvider:'chicago',sourceObjectId:'113568'},source),route);
+  assert.equal(chicagoPhotoUrl({provider:'chicago',objectId:113568},source,'/api/'),route);
+  assert.equal(chicagoPhotoUrl({provider:'met',objectId:113568},source),null);
+  assert.equal(chicagoPhotoUrl({provider:'chicago',objectId:'invalid'},source),null);
+  for (const alternate of [null,source.replace('www.artic.edu','other.example'),source.replace('843,','full'),'/api/research/images/2/file'])
+    assert.equal(chicagoPhotoUrl({provider:'chicago',objectId:113568},alternate),null);
 });
 test('source URLs containing userinfo are rejected before browser display', () => {
   for (const url of ['https://researcher:secret@museum.example/photo.jpg', 'https://researcher@museum.example/photo.jpg', 'https://:secret@museum.example/photo.jpg', 'https://%72esearcher:%73ecret@museum.example/photo.jpg']) assert.equal(safeHttpUrl(url), null);

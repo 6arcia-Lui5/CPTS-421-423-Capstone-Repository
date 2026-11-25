@@ -146,6 +146,32 @@ test('an existing museum image can be selected without uploading a local file', 
   await expect(page.getByLabel(/Original inscription text \*/)).toHaveCount(1);
 });
 
+test('long reading alternatives wrap inside the panel and can be inspected and selected', async ({ page, request }) => {
+  test.skip(!enabled, 'Requires local photo fixtures and the disposable database.');
+  const { fixture } = await session(page, request);
+  const rawText = '[illegible]'.repeat(90) + '\nΔιονύσιος';
+  await page.route(`${api}/transcription/status`, route => route.fulfill({ json: { configured: true, pipelineConfigured: true } }));
+  await page.route(`${api}/transcription/pipeline`, route => route.fulfill({ json: {
+    text: 'DOMINAE', readings: [{ kind: 'line_glyphs', text: rawText }, { kind: 'ocr', text: 'ENBOMINE' }],
+  } }));
+  const panel = await openPanel(page, fixture.ownId);
+  await panel.locator('input[type="file"]').setInputFiles(photoFile('latin-control.png'));
+  await panel.getByRole('button', { name: 'Run transcription', exact: true }).click();
+  await panel.getByText('Compare readings', { exact: true }).click();
+  const summary = panel.locator('summary').filter({ hasText: 'Individual-line reading' });
+  const rawReading = summary.locator('..').locator('pre');
+  await expect(rawReading).toBeHidden();
+  await expect(panel.getByText('ENBOMINE', { exact: true })).toBeVisible();
+  await summary.click();
+  expect(await rawReading.textContent()).toBe(rawText);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await rawReading.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  }
+  await panel.getByRole('button', { name: 'Use this reading: Individual-line reading', exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: 'Original inscription text', exact: true })).toHaveValue(rawText);
+});
+
 test('compared photo readings remain auditable and do not change the artifact until explicitly saved', async ({ page, request }) => {
   test.skip(!enabled || process.env.E2E_PIPELINE !== '1', 'Requires the configured OCR and vision comparison services.');
   test.setTimeout(180000);

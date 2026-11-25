@@ -4,7 +4,7 @@ import { downloadErrorPayload } from "../src/components/research/catalogDownload
 const path = (id) => encodeURIComponent(id);
 export const getResearchRecords = async (params, signal) => (await api.get("/research/records", { params, signal })).data;
 export const getResearchFacets = async (signal) => (await api.get("/research/facets", { signal })).data;
-export const getResearchCollections = async (signal) => (await api.get("/research/collections", { signal })).data;
+export const getResearchCollections = async (signal, mine = false) => (await api.get("/research/collections", { signal, params: mine ? { mine: 1 } : undefined })).data;
 export const getResearchCollection = async (id, signal) => (await api.get(`/research/collections/${path(id)}`, { signal })).data;
 export const createResearchCollection = async (values) => (await api.post("/research/collections", values)).data;
 export const updateResearchCollection = async ({ id, values }) => (await api.patch(`/research/collections/${path(id)}`, values)).data;

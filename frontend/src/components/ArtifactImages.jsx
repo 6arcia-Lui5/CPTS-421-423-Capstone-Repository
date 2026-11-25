@@ -1,39 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import ArtifactImage from './ArtifactImage';
-import { addImage, applicationImageUrl, formatBytes, getImages, getPrivateImageBlob, getStorageStatus, imagePreviewUrl, ingestError, invalidateCatalog, removeImage, safeHttpUrl, updateImage, validateImageFile } from '../../lib/ingestApi';
+import ResearchImage from './ResearchImage';
+import { addImage, applicationImageUrl, chicagoPhotoUrl, formatBytes, getImages, getPrivateImageBlob, getStorageStatus, ingestError, invalidateCatalog, removeImage, safeHttpUrl, updateImage, validateImageFile } from '../../lib/ingestApi';
 
-function ManagedPhoto({ image, name }) {
-  const [loaded, setLoaded] = useState(null);
-  const [failure, setFailure] = useState(null);
-  const url = imagePreviewUrl(image);
-  const privateUrl = applicationImageUrl(url);
-  useEffect(() => {
-    if (!privateUrl) return;
-    const controller = new AbortController();
-    let objectUrl;
-    getPrivateImageBlob(privateUrl, controller.signal).then(blob => {
-      if (controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob); setLoaded({ source: url, url: objectUrl });
-    }).catch(error => { if (!controller.signal.aborted) setFailure({ source: url, error: ingestError(error) }); });
-    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [url, privateUrl]);
-  const src = privateUrl ? loaded?.source === url ? loaded.url : null : safeHttpUrl(url);
-  const loading = privateUrl && !src && failure?.source !== url;
-  if (!src || failure?.source === url) return <div className="bg-base-200 rounded-lg p-8 text-center" role={loading ? 'status' : 'img'} aria-label={`${name}: ${loading ? 'loading photograph' : 'image unavailable'}`}>
-    {loading ? 'Loading photograph...' : 'Image unavailable.'}
-    {failure?.source === url && <p className="text-sm mt-2">{failure.error}</p>}
-  </div>;
-  return <img src={src} alt={image.caption || name || 'Artifact view'} referrerPolicy="no-referrer" className="max-h-[32rem] w-full object-contain rounded-lg" onError={() => setFailure({ source: url, error: 'The image could not be displayed.' })} />;
-}
-
-function OriginalDownload({ image, name }) {
+function OriginalDownload({ image, record }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef(null);
   useEffect(() => () => request.current?.abort(), []);
   const original = image.url || image.sourceUrl;
-  const privateUrl = applicationImageUrl(original);
+  const museum = chicagoPhotoUrl(record, original);
+  const privateUrl = applicationImageUrl(museum || original);
   const external = safeHttpUrl(original);
   async function download() {
     if (busy) return;
@@ -46,7 +23,7 @@ function OriginalDownload({ image, name }) {
       const anchor = document.createElement('a');
       const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[blob.type] || 'image';
       anchor.href = url;
-      anchor.download = `${(name || 'artifact').replace(/[^a-z0-9_-]+/gi, '-').slice(0, 80)}-original.${extension}`;
+      anchor.download = `${(record.itemName || 'artifact').replace(/[^a-z0-9_-]+/gi, '-').slice(0, 80)}-${museum ? 'photograph' : 'original'}.${extension}`;
       document.body.append(anchor); anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) { if (!controller.signal.aborted) setError(ingestError(failure)); }
@@ -54,7 +31,7 @@ function OriginalDownload({ image, name }) {
   }
   if (!privateUrl && !external) return null;
   return <div className="space-y-2">
-    {privateUrl ? <button className="btn btn-sm btn-outline" disabled={busy} onClick={download}>{busy ? 'Preparing original...' : 'Download original'}</button>
+    {privateUrl ? <button className="btn btn-sm btn-outline" disabled={busy} onClick={download}>{busy ? 'Preparing download...' : museum ? 'Download photograph' : 'Download original'}</button>
       : <a className="btn btn-sm btn-outline" href={external} download target="_blank" rel="noreferrer">Download original</a>}
     {error && <p role="alert" className="text-sm text-error">{error}</p>}
   </div>;
@@ -108,24 +85,29 @@ export default function ArtifactImages({ record, isOwner }) {
     mutation.mutate({ type: 'add', body });
   }
   const pending = mutation.isPending;
-  return <section className="card bg-base-300"><div className="card-body space-y-4">
-    <h2 className="card-title">Artifact photographs</h2>
+  return <section className="record-photos min-w-0" aria-label="Artifact photographs"><div className="space-y-3">
+    <h2 className="record-subtitle">Artifact photographs</h2>
     {images.isPending && <p role="status">Loading photographs...</p>}
     {images.error && <p role="alert" className="alert alert-error">{ingestError(images.error)} <button className="btn btn-sm" onClick={() => images.refetch()}>Retry loading photographs</button></p>}
     {selected ? <>
-      <ManagedPhoto key={`preview:${selected.id}`} image={selected} name={record.itemName} />
-      <div className="flex flex-wrap gap-2" aria-label="Photograph views">{entries.map((image, i) => <button key={image.id} className={`btn btn-sm ${selected.id === image.id ? 'btn-primary' : 'btn-outline'}`} aria-pressed={selected.id === image.id} onClick={() => { setSelectedId(image.id); setRemoveId(null); }}>{image.caption || `View ${i + 1}`}{image.isPrimary ? ' (primary)' : ''}</button>)}</div>
-      <dl className="text-sm grid gap-2 sm:grid-cols-2"><div><dt className="font-semibold">Credit</dt><dd className="break-words">{selected.credit || 'Not supplied'}</dd></div><div><dt className="font-semibold">License</dt><dd className="break-words">{selected.license || 'Not supplied'}</dd></div><div><dt className="font-semibold">Storage</dt><dd>{selected.storageKind === 'external' ? 'Source link' : selected.storageKind === 'local' ? 'Local demonstration storage' : selected.storageKind === 'r2' ? 'Cloud storage' : 'Unknown'}{selected.byteSize != null ? `, ${formatBytes(selected.byteSize)}` : ''}</dd></div></dl>
+      <ResearchImage record={record} image={selected} className="record-photo-image" />
+      {entries.length > 1 ? <div className="flex flex-wrap gap-2" aria-label="Photograph views">{entries.map((image, i) => <button key={image.id} className={`btn btn-sm h-auto min-h-8 whitespace-normal ${selected.id === image.id ? 'btn-primary' : 'btn-outline'}`} aria-pressed={selected.id === image.id} onClick={() => { setSelectedId(image.id); setRemoveId(null); }}>{image.caption || `View ${i + 1}`}{image.isPrimary ? ' (primary)' : ''}</button>)}</div>
+        : selected.caption && <p className="text-sm font-medium break-words">{selected.caption}</p>}
+      <p className="text-xs leading-relaxed break-words">{selected.credit || 'Credit not supplied'} · {selected.license || 'License not supplied'}</p>
+      <details className="record-reading-details"><summary>Photograph details</summary><div className="mt-3 space-y-3">
+      <p className="text-sm">Storage: {selected.storageKind === 'external' ? 'Source link' : selected.storageKind === 'local' ? 'Local demonstration storage' : selected.storageKind === 'r2' ? 'Cloud storage' : 'Unknown'}{selected.byteSize != null ? `, ${formatBytes(selected.byteSize)}` : ''}</p>
       {safeHttpUrl(selected.sourceUrl) && <a className="link" href={safeHttpUrl(selected.sourceUrl)} target="_blank" rel="noreferrer">View photograph source</a>}
-      <OriginalDownload key={`download:${selected.id}`} image={selected} name={record.itemName} />
+      <OriginalDownload key={`download:${selected.id}`} image={selected} record={record} />
       {isOwner && <div className="flex flex-wrap items-center gap-2">
         {!selected.isPrimary && <button className="btn btn-sm btn-outline" disabled={pending} onClick={() => mutation.mutate({ type: 'primary', id: selected.id })}>Use as primary photograph</button>}
         <button className="btn btn-sm btn-outline btn-error" disabled={pending} onClick={() => setRemoveId(selected.id)}>Remove photograph</button>
         {removeId === selected.id && <div role="group" aria-label="Confirm photograph removal" className="w-full space-y-2"><p>Remove this photograph from the record?</p><button className="btn btn-sm btn-error" disabled={pending} onClick={() => mutation.mutate({ type: 'remove', id: selected.id })}>Confirm removal</button><button className="btn btn-sm btn-ghost" disabled={pending} onClick={() => setRemoveId(null)}>Cancel</button></div>}
       </div>}
-    </> : <><ArtifactImage source={safeHttpUrl(record.imageSourceUrl)} name={record.itemName} className="rounded-lg w-full max-h-96 object-contain" />{safeHttpUrl(record.imageSourceUrl) && <a className="link text-sm" href={safeHttpUrl(record.imageSourceUrl)} target="_blank" rel="noreferrer">View original image source</a>}<p className="text-sm">Image rights: {record.imageCopyrightDetails || 'Not supplied'}</p></>}
+      </div></details>
+    </> : <><ResearchImage record={record} className="record-photo-image" />{safeHttpUrl(record.imageSourceUrl) && <a className="link text-sm" href={safeHttpUrl(record.imageSourceUrl)} target="_blank" rel="noreferrer">View original image source</a>}<p className="text-sm">Image rights: {record.imageCopyrightDetails || 'Not supplied'}</p></>}
     {isOwner && <>
-      <div className="border-t border-base-content/20 pt-4 space-y-2"><h3 className="font-semibold">Add a photograph</h3>
+      <details className="record-reading-details"><summary>Add a photograph</summary>
+      <div className="py-3 space-y-2">
         {storage.isPending && <p role="status" className="text-sm">Checking image storage...</p>}
         {storage.error && <p role="alert" className="text-sm">Image uploads are unavailable until storage status can be checked. <button className="link" onClick={() => storage.refetch()}>Retry storage check</button></p>}
         {storage.data && <div className="text-sm space-y-1"><p>{storage.data.driver === 'local' ? 'Photographs are stored only on the demonstration computer. They are available while that computer and its server are running.' : storage.data.driver === 'r2' && storage.data.uploadEnabled ? 'Cloudflare R2 image storage is available. Uploaded originals and thumbnails count toward the configured storage limit.' : 'Image uploads are unavailable. You can still attach source links.'}</p><p>Storage used: {formatBytes(storage.data.usedBytes)} of {formatBytes(storage.data.maxBytes)}. Maximum original: {formatBytes(Math.min(storage.data.maxFileBytes ?? 4 * 1024 * 1024, 4 * 1024 * 1024))}.</p>{storage.data.note && <p>{storage.data.note}</p>}</div>}
@@ -137,7 +119,7 @@ export default function ArtifactImages({ record, isOwner }) {
         <label className="form-control space-y-1"><span>Caption or view description</span><input className="input input-bordered w-full" value={caption} disabled={pending} maxLength={2000} onChange={event => setCaption(event.target.value)} /></label>
         <div className="grid sm:grid-cols-2 gap-3"><label className="form-control space-y-1"><span>Credit</span><input className="input input-bordered w-full" value={credit} disabled={pending} maxLength={2000} onChange={event => setCredit(event.target.value)} /></label><label className="form-control space-y-1"><span>License</span><input className="input input-bordered w-full" value={license} disabled={pending} maxLength={2000} onChange={event => setLicense(event.target.value)} /></label></div>
         <button className="btn btn-primary" disabled={pending || (mode === 'upload' && !storage.data?.uploadEnabled)}>{pending ? 'Saving photograph...' : mode === 'upload' ? 'Upload photograph' : 'Attach source link'}</button>
-      </form>
+      </form></details>
       {validation && <p role="alert" className="alert alert-error">{validation}</p>}
       {mutation.error && <p role="alert" className="alert alert-error">{ingestError(mutation.error)} Your input has been kept. Reload photographs to check the saved state before retrying. <button className="btn btn-sm" onClick={() => images.refetch()}>Reload photographs</button></p>}
       {mutation.isSuccess && <p role="status">Photographs updated.</p>}

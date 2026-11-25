@@ -6,5 +6,5 @@ export function analysisStatus(result) {
 
 export function comparisonLabel(field) {
   if (field?.compared === true) return 'Compared with catalog';
-  return ({ missing: 'Not compared: not recorded', unrecognized: 'Not compared: format unrecognized', outside_range: 'Not compared: outside supported dates' })[field?.reason] || 'Not compared';
+  return ({ missing: 'Not compared: not recorded', unrecognized: 'Not compared: format unrecognized', invalid_range: 'Check the start and end years', outside_range: 'Not compared: outside supported dates' })[field?.reason] || 'Not compared';
 }

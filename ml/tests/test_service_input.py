@@ -72,6 +72,32 @@ class ServiceInputTests(unittest.TestCase):
                 self.assertEqual((literal_status, erased_status), (200, 200))
                 self.assertEqual(literal, erased)
 
+    def test_parallels_exclude_input_and_keep_original_suggestions_and_flags(self):
+        identifier, _, text = service.parallels.rows[0]
+        body = {"text": text, "region": "Africa", "not_before": 400}
+        for model in ["deep", "baseline"]:
+            original = self.post("/check", {**body, "model": model})[1]
+            status, actual = self.post("/check", {**body, "model": model, "include_parallels": True})
+            self.assertEqual(status, 200)
+            matches = actual.pop("edh_parallels")
+            self.assertEqual(actual, original)
+            self.assertEqual(len(matches["records"]), 3)
+            self.assertEqual(len(matches["regions"]), 3)
+            self.assertNotIn(identifier, [r["id"] for r in matches["records"]])
+            best = matches["records"][0]["id"]
+            status, batch = self.post("/check/batch", {"records": [{**body, "model": model,
+                "include_parallels": True, "exclude_edh_id": best}]})
+            self.assertEqual(status, 200)
+            self.assertNotIn(best, [r["id"] for r in batch["results"][0]["edh_parallels"]["records"]])
+
+    def test_greek_and_missing_reference_corpus_still_return_the_model_estimate(self):
+        self.assertIsNone(self.post("/check", {"text": "ΘΕΟΣ ΒΟΗΘΕΙ", "include_parallels": True})[1]["edh_parallels"])
+        with patch.object(service, "parallels", None):
+            status, result = self.post("/check", {"text": "DIS MANIBVS", "include_parallels": True})
+            self.assertEqual(status, 200)
+            self.assertIsNone(result["edh_parallels"])
+            self.assertIn("region", result)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,7 @@ test('original inscriptions are searchable, filters survive reload and exports r
   expect(originalResponse.status()).toBe(200);
   const original = await originalResponse.json();
   const word = original.inscriptions[0].content.trim().split(/\s+/)[0];
-  await page.getByRole('link', { name: 'Search', exact: true }).click();
+  await page.getByRole('link', { name: 'Catalog', exact: true }).click();
   await page.getByText('Filters', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Search records', exact: true }).fill(word);
   await page.getByLabel('Language', { exact: true }).fill('Greek');
@@ -89,6 +89,29 @@ test('collections organize readable records from different owners without deleti
   for (const id of [fixture.ownId, fixture.foreignId]) expect((await request.get(`${api}/records/${id}`, { headers: await headers(page) })).status()).toBe(200);
 });
 
+test('selected artifacts can start a collection and a failed selection leaves no empty collection', async ({ page, request }) => {
+  const fixture = await login(page);
+  const authorization = await headers(page);
+  const badTitle = `Uncommitted study ${Date.now()}`;
+  const failed = await request.post(`${api}/research/collections`, { headers: authorization, data: {
+    title: badTitle, recordIds: [fixture.ownId, '00000000-0000-4000-8000-000000000000'],
+  } });
+  expect(failed.status()).toBe(404);
+  const all = await (await request.get(`${api}/research/collections`, { headers: authorization })).json();
+  expect(all.items.some(collection => collection.title === badTitle)).toBe(false);
+  await page.goto('/search?q=Sample');
+  await page.getByRole('checkbox', { name: 'Select all records on this page' }).check();
+  await page.getByLabel('Your collection').selectOption('new');
+  const title = `Selected artifacts ${Date.now()}`;
+  await page.getByRole('textbox', { name: 'Collection title' }).fill(title);
+  await page.getByRole('button', { name: 'Create with selected records' }).click();
+  await page.getByRole('link', { name: 'Open collection' }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  for (const item of ['Sample catalog artifact', 'Sample artifact without an image']) {
+    await expect(page.getByRole('link', { name: item, exact: true })).toBeVisible();
+  }
+});
+
 test('import preview creates no artifacts, then imports a draft with literal original inscription and skips duplicates', async ({ page, request }) => {
   test.setTimeout(120000);
   await login(page);
@@ -96,13 +119,18 @@ test('import preview creates no artifacts, then imports a draft with literal ori
   const hhw = `STUDY-${Date.now()}`;
   const original = 'DIS MANIBVS';
   const csv = `Item Name,HHW,Materials,Original inscription,Language,Script,Translation\n${name},${hhw},Marble,${original},Latin,Latin,To the spirits of the dead\n`;
+  await page.getByRole('button', { name: 'Add artifacts', exact: true }).click();
   await page.getByRole('link', { name: 'Import records', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Find in a museum' })).toBeVisible();
+  await expect(page.getByLabel('CSV or XLSX file, up to 4 MiB')).toBeHidden();
+  await page.getByRole('button', { name: 'Upload a spreadsheet', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles({ name: 'inscribed-fragment.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: 'Create preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: /preview/i }).first()).toBeVisible();
   const absent = await request.get(`${api}/research/records`, { params: { q: hhw }, headers: await headers(page) });
   expect((await absent.json()).total).toBe(0);
   // Explicit mapping prevents descriptions/translations being mistaken for original text.
+  await page.getByRole('button', { name: 'Review spreadsheet columns' }).click();
   for (const [column, field] of [['Original inscription', 'inscriptionContent'], ['Language', 'inscriptionLanguage'], ['Script', 'inscriptionScript'], ['Translation', 'inscriptionTranslation']]) {
     await page.getByRole('combobox', { name: column, exact: true }).selectOption(field);
   }
@@ -130,6 +158,26 @@ test('import preview creates no artifacts, then imports a draft with literal ori
   expect(duplicatePreview.status()).toBe(201);
   const duplicateJob = await duplicatePreview.json();
   expect(Boolean(duplicateJob.rows[0].duplicateRecordId || duplicateJob.rows[0].duplicate)).toBe(true);
+  await page.goto('/import?job=' + duplicateJob.id);
+  const existingRecord = page.getByRole('link', { name: 'View existing record' });
+  await expect(existingRecord).toHaveAttribute('href', '/record/' + items[0].id);
+  const originalSize = page.viewportSize();
+    for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const status = page.getByText('Already in the catalog. Nothing to import.', { exact: true }).locator('..');
+    const [textBox, actionBox] = await Promise.all([status.boundingBox(), existingRecord.boundingBox()]);
+    expect(actionBox.x).toBeGreaterThanOrEqual(textBox.x + textBox.width - 1);
+    expect(actionBox.y + actionBox.height).toBeGreaterThan(textBox.y);
+    expect(actionBox.y).toBeLessThan(textBox.y + textBox.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.setViewportSize(originalSize);
+  await page.getByText('Source details', { exact: true }).click();
+  await expect(existingRecord).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Start import' })).toHaveCount(0);
+  await expect(page.getByText('Preview details', { exact: true })).toBeVisible();
+  await page.getByText('Preview details', { exact: true }).click();
+  await expect(page.getByText(duplicateJob.id, { exact: false }).first()).toBeVisible();
   const duplicateCommit = await request.post(`${api}/research/imports/${duplicateJob.id}/commit`, { headers: await headers(page), data: { skipDuplicates: true } });
   expect(duplicateCommit.status()).toBe(200);
   expect((await duplicateCommit.json()).importedCount).toBe(0);
@@ -147,11 +195,133 @@ test('import preview creates no artifacts, then imports a draft with literal ori
   await expect(page.getByText(/Actor:/).first()).toBeVisible();
 });
 
+test('live museum records can be imported and compared from both a collection and the catalog', async ({ page, request }) => {
+  test.skip(process.env.E2E_LIVE_MUSEUMS !== '1', 'Opt in to live museum API requests.');
+  test.setTimeout(180000);
+  const fixture = await login(page);
+  const auth = await headers(page);
+  const title = 'Museum comparison ' + Date.now();
+  const created = await request.post(`${api}/research/collections`, { headers: auth, data: { title } });
+  expect(created.status()).toBe(201);
+  const collection = await created.json();
+  expect((await request.get(`${api}/research/records/00000000-0000-4000-8000-000000000000/source`, { headers: auth })).status()).toBe(404);
+  expect((await request.get(`${api}/research/records/${fixture.ownId}/source`, { headers: auth })).status()).toBe(422);
+  for (const [provider, objectId, inCollection] of [['mia', '109279', true], ['smk', 'KMS6086', false]]) {
+    if (inCollection) {
+      await page.goto('/collections/' + collection.id);
+      await page.getByRole('link', { name: 'Import into this collection' }).click();
+    } else await page.goto('/import');
+    await expect(page.getByLabel('New import destination')).toHaveValue(inCollection ? collection.id : '');
+    await page.getByRole('button', { name: 'Use known object IDs' }).click();
+    const form = page.getByRole('form', { name: 'Preview known object IDs' });
+    await form.getByRole('combobox', { name: 'Source', exact: true }).selectOption(provider);
+    await form.getByRole('textbox', { name: 'Object IDs (up to 25)' }).fill(objectId);
+    const preparing = page.waitForResponse(r => r.url().endsWith('/research/imports/preview') && r.request().method() === 'POST');
+    await form.getByRole('button', { name: 'Preview IDs' }).click();
+    const prepared = await preparing;
+    expect(prepared.status()).toBe(201);
+    const job = await prepared.json();
+    expect(job.rows[0].errors).toEqual([]);
+    expect(job.collectionId ?? null).toBe(inCollection ? collection.id : null);
+    const name = job.rows[0].data.itemName;
+    await page.getByRole('checkbox', { name: 'I confirm importing the selected new records.' }).check();
+    await page.getByRole('button', { name: 'Start import', exact: true }).click();
+    await expect(page.getByText('This job has finished.', { exact: false })).toBeVisible({ timeout: 30000 });
+    const members = await (await request.get(`${api}/research/records`, { headers: auth, params: { collectionId: collection.id } })).json();
+    expect(members.items.some(record => record.sourceProvider === provider && record.sourceObjectId === objectId)).toBe(inCollection);
+    if (inCollection) await page.getByRole('link', { name: title, exact: true }).click();
+    else await page.getByRole('link', { name: 'Browse this source in the catalog' }).click();
+    await page.getByRole('link', { name, exact: true }).click();
+    const recordId = new URL(page.url()).pathname.split('/').pop();
+    const saved = () => request.get(`${api}/records/${recordId}`, { headers: auth }).then(response => response.json());
+    const localTitle = 'Study title for ' + objectId;
+    const edit = await request.put(`${api}/records/${recordId}`, { headers: auth, data: { itemName: localTitle, saveAsDraft: true } });
+    expect(edit.status()).toBe(200);
+    await page.reload();
+    const before = await saved();
+    expect(before.revision).toEqual(expect.any(Number));
+    await page.getByRole('button', { name: 'Compare with current source' }).click();
+    const table = page.getByRole('table', { name: 'Saved catalog values and current source values' });
+    const titleCells = table.getByRole('row', { name: /^Title / }).getByRole('cell');
+    await expect(titleCells.first()).toHaveText(localTitle, { timeout: 15000 });
+    await expect(titleCells.last()).toHaveText(name);
+    await expect(page.getByRole('link', { name: 'Open current source record' })).toHaveAttribute('href', job.rows[0].source.url);
+    expect((await saved()).revision).toBe(before.revision);
+    const repeat = await request.post(`${api}/research/imports/preview`, { headers: auth, data: { sourceProvider: provider, objectIds: [objectId] } });
+    expect((await repeat.json()).rows[0].duplicateRecordId).toBe(recordId);
+  }
+});
+
+test('live I.Sicily edition goes from a known ID to a collection with its Greek editorial markup', async ({ page, request }) => {
+  test.skip(process.env.E2E_LIVE_MUSEUMS !== '1', 'Opt in to live source requests.');
+  test.setTimeout(120000);
+  await login(page);
+  const auth = await headers(page);
+  const title = 'Sicilian editions ' + Date.now();
+  const collection = await (await request.post(`${api}/research/collections`, { headers: auth, data: { title } })).json();
+  await page.goto('/discoveries');
+  await page.getByLabel('New import destination').selectOption(collection.id);
+  await expect(page.locator('#museum-discovery-provider option[value="isicily"]')).toHaveCount(0);
+  await page.getByText('Add known object IDs', { exact: true }).click();
+  await page.locator('#discovery-museum').selectOption('isicily');
+  await page.getByRole('textbox', { name: 'Object IDs', exact: true }).fill('612');
+  await page.getByRole('button', { name: 'Add to research list', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await page.getByText('Source details and import', { exact: true }).click();
+  await page.getByRole('button', { name: 'Preview catalog import' }).click();
+  await expect(page.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', '/collections/' + collection.id);
+  await page.getByRole('checkbox', { name: 'I confirm importing the selected new records.' }).check();
+  await page.getByRole('button', { name: 'Start import', exact: true }).click();
+  await expect(page.getByText('This job has finished.', { exact: false })).toBeVisible();
+  await page.getByRole('link', { name: title, exact: true }).click();
+  const members = await (await request.get(`${api}/research/records`, { headers: auth, params: { collectionId: collection.id } })).json();
+  expect(members.items).toHaveLength(1);
+  const [record] = members.items;
+  expect(record.sourceObjectId).toBe('ISic000612');
+  expect(record.inscriptions).toEqual([]);
+  await page.getByRole('link', { name: record.itemName, exact: true }).click();
+  await page.getByText('Edition sources and markup', { exact: true }).click();
+  const edition = page.locator('details[open] pre').filter({ hasText: '<supplied' });
+  await expect(edition).toBeVisible();
+  await expect(edition).toContainText(/\p{Script=Greek}/u);
+});
+
+test('live Heidelberg import shows cited parallels on a stored inscription', async ({ page, request }) => {
+  test.skip(process.env.E2E_LIVE_MUSEUMS !== '1' || process.env.E2E_ML !== '1', 'Requires the live Heidelberg API and local ML service.');
+  test.setTimeout(120000);
+  await login(page);
+  const auth = await headers(page);
+  const preview = await request.post(`${api}/research/imports/preview`, { headers: auth, data: { sourceProvider: 'edh', objectIds: ['HD000018'] } });
+  expect(preview.status()).toBe(201);
+  const job = await preview.json();
+  expect(job.rows[0].errors).toEqual([]);
+  const commit = await request.post(`${api}/research/imports/${job.id}/commit`, { headers: auth, data: { rowNumbers: [1] } });
+  const { recordIds } = await commit.json();
+  expect(recordIds).toHaveLength(1);
+  await page.goto('/record/' + recordIds[0]);
+  const checking = page.waitForResponse(r => r.url().endsWith(`/ml/records/${recordIds[0]}/check`));
+  await page.getByRole('button', { name: 'Check inscription', exact: true }).click();
+  const checked = await checking;
+  expect(checked.status(), await checked.text()).toBe(200);
+  const result = await checked.json();
+  expect(result.comparison.date.compared).toBe(true);
+  expect(result.comparison.region.compared).toBe(true);
+  await expect(page.getByText('Suggested findspot region', { exact: true })).toBeVisible({ timeout: 20000 });
+  await page.getByText('Similar Heidelberg inscriptions', { exact: true }).click();
+  const citations = page.getByRole('link', { name: /^HD\d{6}$/ });
+  await expect(citations).toHaveCount(3);
+  const ids = await citations.allTextContents();
+  expect(new Set(ids).size).toBe(3);
+  expect(ids).not.toContain('HD000018');
+  for (const id of ids) await expect(page.getByRole('link', { name: id, exact: true })).toHaveAttribute('href', `https://edh.ub.uni-heidelberg.de/edh/inschrift/${id}`);
+});
+
 test('private original photographs preserve uploaded bytes and obey ownership and storage accounting', async ({ page, request }) => {
   test.setTimeout(90000);
   const fixture = await login(page);
   await page.goto(`/record/${fixture.ownId}`);
   const gallery = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Artifact photographs', exact: true }) });
+  await gallery.getByText('Add a photograph', { exact: true }).click();
   await gallery.getByRole('combobox', { name: 'Add method', exact: true }).selectOption('upload');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAFCAIAAAD38zoCAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPYtmoqVsRABwkAI1ZOSbSf3XgAAAAASUVORK5CYII=', 'base64');
   await gallery.locator('input[type="file"]').setInputFiles({ name: 'artifact-view.png', mimeType: 'image/png', buffer: png });
@@ -163,6 +333,7 @@ test('private original photographs preserve uploaded bytes and obey ownership an
   const uploaded = await uploading; expect(uploaded.status()).toBe(201);
   const image = await uploaded.json();
   await expect(gallery.getByRole('img', { name: 'Reverse view', exact: true })).toBeVisible();
+  await gallery.getByText('Photograph details', { exact: true }).click();
   const downloading = page.waitForEvent('download');
   await gallery.getByRole('button', { name: 'Download original', exact: true }).click();
   expect(fs.readFileSync(await (await downloading).path())).toEqual(png);
@@ -175,7 +346,7 @@ test('private original photographs preserve uploaded bytes and obey ownership an
   expect(storedBytes).toBeGreaterThanOrEqual(png.length);
   if (await gallery.getByRole('button', { name: 'Use as primary photograph', exact: true }).count()) {
     await gallery.getByRole('button', { name: 'Use as primary photograph', exact: true }).click();
-    await expect(gallery.getByRole('button', { name: 'Reverse view (primary)', exact: true })).toBeVisible();
+    await expect(gallery.getByRole('button', { name: 'Use as primary photograph', exact: true })).toHaveCount(0);
   }
   const listing = await request.get(`${api}/research/records`, { params: { ids: fixture.ownId }, headers: await headers(page) });
   expect((await listing.json()).items[0].primaryImage.id).toBe(image.id);

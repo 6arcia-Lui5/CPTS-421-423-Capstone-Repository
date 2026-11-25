@@ -6,7 +6,7 @@ export default function AppLayout() {
     <div className="min-h-screen bg-base-100">
       <Navbar />
 
-      <main className="max-w-5xl mx-auto px-4 py-8">
+      <main id="main-content" tabIndex={-1} className="catalog-main">
         <Outlet />
       </main>
     </div>

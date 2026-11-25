@@ -10,18 +10,23 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser(description=__doc__)
-ap.add_argument('--output-dir', type=Path, default=ROOT / '.local/ml-accuracy')
-OUT = ap.parse_args().output_dir.resolve()
+ap.add_argument('--shard', choices=['first', 'second'], default='first')
+ap.add_argument('--output-dir', type=Path)
+args = ap.parse_args()
+OUT = (args.output_dir or ROOT / '.local' / ('ml-accuracy' if args.shard == 'first' else 'ml-accuracy-second')).resolve()
 sys.path.insert(0, str(ROOT / 'ml'))
 import pandas as pd
 from build_dataset import parse_file
 from labels import region_of, MAX_SPAN
 from predictor import clean
 
-URL = 'https://zenodo.org/records/3575155/files/edhEpidocDump_HD000001-HD010000.zip?download=1'
-MD5 = '7590f5ea8eae459cd6dda02b83a2f9fd'
+filename, MD5 = {
+    'first': ('edhEpidocDump_HD000001-HD010000.zip', '7590f5ea8eae459cd6dda02b83a2f9fd'),
+    'second': ('edhEpidocDump_HD010001-HD020000.zip', 'ea741539a18ec046f4f6e5d1ccd0ce75'),
+}[args.shard]
+URL = f'https://zenodo.org/records/3575155/files/{filename}?download=1'
 CAP = 60 * 1024 * 1024
-archive = OUT / 'edhEpidocDump_HD000001-HD010000.zip'
+archive = OUT / filename
 OUT.mkdir(parents=True, exist_ok=True)
 if not archive.exists():
     request = urllib.request.Request(URL, headers={'User-Agent': 'Artifact-Webapp-MVP local evaluation'})

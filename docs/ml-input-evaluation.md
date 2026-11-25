@@ -35,7 +35,7 @@ A separate missing-letter stress replaced every twentieth alphabetic character w
 
 - Client-domain evidence is missing. The historical model's Greece recall is 26.5%, and this Latin-heavy subset cannot validate Greek artifact performance.
 - The date model is bounded to 800 BCE–1000 CE. Some demonstration museum photographs are medieval objects around 1300; their independent mock text examples cannot validate dating those objects.
-- Training region targets concern provenance/findspot. The current app prefers production place when requesting a region check. Manufacturing origin is a different claim and needs an aligned target or an explicitly revised comparison workflow.
+- Training region targets concern provenance/findspot. The October evaluation found that the app preferred production place. The current record check uses the catalog findspot and skips this comparison when the field is empty.
 - Training uses trimmed batches while service inference uses 256 padded positions. An audit found probability and date changes under trimming, but no accuracy benefit was established; that path was deliberately left unchanged. A padding-invariant architecture needs retraining and comparable evaluation.
 - Reversed date ranges can pass the existing training eligibility rule and create invalid training targets. This is a code risk, not evidence that the missing original training data contained such rows.
 

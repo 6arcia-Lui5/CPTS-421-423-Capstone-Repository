@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import SourceComparison from './SourceComparison';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRestoreSelection, getRecordHistory, ingestError, invalidateCatalog, restoreRecordRevision, safeHttpUrl, saveRecordReview } from '../../lib/ingestApi';
+import { createRestoreSelection, getRecordHistory, ingestError, invalidateCatalog, museumNames, restoreRecordRevision, safeHttpUrl, saveRecordReview } from '../../lib/ingestApi';
 
 const displayDate = value => value && Number.isFinite(new Date(value).getTime()) ? new Date(value).toLocaleString() : 'Not recorded';
 const snapshotText = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
@@ -54,6 +55,7 @@ export default function RecordCuration({ record, isOwner, canReadHistory = false
       {current.reviewedAt && <div><dt className="font-semibold">Review saved</dt><dd>{displayDate(current.reviewedAt)}</dd></div>}
     </dl>
     {current.sourceProvenance && <details><summary className="cursor-pointer text-sm">Original source provenance</summary><pre className="text-xs whitespace-pre-wrap break-words rounded bg-base-100 p-3 mt-2">{snapshotText(current.sourceProvenance)}</pre></details>}
+    {Object.hasOwn(museumNames, record.sourceProvider) && record.sourceObjectId && <SourceComparison key={record.id} record={current} />}
     {isOwner && <>
       <form className="border-t border-base-content/20 pt-4 space-y-3" onSubmit={event => { event.preventDefault(); review.mutate(); }}>
         <label className="form-control space-y-1"><span>Review status</span><select className="select select-bordered w-full" value={reviewStatus ?? current.reviewStatus ?? 'draft'} disabled={pending} onChange={event => setReviewStatus(event.target.value)}><option value="draft">Draft</option><option value="reviewed">Reviewed</option><option value="uncertain">Uncertain</option></select></label>

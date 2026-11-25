@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/react';
 import { addDiscoveries, decideDiscovery, getDiscoveries } from '../../lib/discoveriesApi';
-import { ingestError, parseObjectIds, previewImport, safeHttpUrl } from '../../lib/ingestApi';
+import { ingestError, museumNames, objectIdHint, parseObjectIds, previewImport, safeHttpUrl } from '../../lib/ingestApi';
 import useUserSync from '../../hooks/useUserSync';
+import MuseumDiscovery from '../components/MuseumDiscovery';
+import ImportDestination from '../components/ImportDestination';
 
-const museums = { met: 'The Metropolitan Museum of Art', cleveland: 'Cleveland Museum of Art' };
 const labels = { pending: 'Not reviewed', kept: 'Kept', dismissed: 'Dismissed' };
 const filters = [['active', 'Active'], ['pending', 'Not reviewed'], ['kept', 'Kept'], ['dismissed', 'Dismissed'], ['all', 'All']];
 
@@ -20,6 +21,7 @@ export default function DiscoveriesPage() {
   const page = Number.isInteger(rawPage) && rawPage >= 1 && rawPage <= 40 ? rawPage : 1;
   const [provider, setProvider] = useState('met');
   const [ids, setIds] = useState('');
+  const [collectionId, setCollectionId] = useState('');
   const [validation, setValidation] = useState('');
   const [message, setMessage] = useState('');
   const [last, setLast] = useState(null);
@@ -38,8 +40,13 @@ export default function DiscoveriesPage() {
     setMessage(`${item.title}: ${labels[item.decision].toLowerCase()}.`);
     await refresh();
   } });
-  const preview = useMutation({ mutationFn: item => previewImport({ sourceProvider: item.sourceProvider, objectIds: [item.sourceObjectId] }), retry: false,
-    onSuccess: job => navigate(`/import?job=${encodeURIComponent(job.id)}`) });
+  function openPreview(job) {
+    const destination = new URLSearchParams({ job: job.id });
+    if (job.collectionId) destination.set('collection', job.collectionId);
+    navigate({ pathname: '/import', search: destination.toString() });
+  }
+  const preview = useMutation({ mutationFn: item => previewImport({ sourceProvider: item.sourceProvider, objectIds: [item.sourceObjectId], collectionId }), retry: false,
+    onSuccess: openPreview });
   const busy = decision.isPending || preview.isPending;
   function change(item, next, undo = false) {
     decision.mutate({ id: item.id, decision: next, undo, expectedRevision: item.revision });
@@ -47,20 +54,25 @@ export default function DiscoveriesPage() {
   function submit(event) {
     event.preventDefault(); setValidation(''); setMessage('');
     if (!account.isSuccess) return;
-    try { add.mutate({ sourceProvider: provider, objectIds: parseObjectIds(ids) }); }
+    try { add.mutate({ sourceProvider: provider, objectIds: parseObjectIds(ids, provider) }); }
     catch (error) { setValidation(error.message); }
   }
   function filter(next, nextPage = 1) { setParams({ status: next, page: String(nextPage) }); }
   return <div className="max-w-5xl mx-auto space-y-6">
     <div><h1 className="text-3xl font-bold">Museum discoveries</h1><p className="mt-2 text-base-content/80">Keep useful objects, dismiss others, and undo your last decision.</p></div>
     {account.isError ? <p role="alert" className="text-error">{ingestError(account.error)} <button className="link" onClick={() => account.refetch()}>Reconnect account</button></p> : account.isPending ? <p role="status">Connecting your account…</p> : null}
+    <ImportDestination value={collectionId} onChange={setCollectionId} disabled={busy} />
+    <MuseumDiscovery onPreview={async (sourceProvider, objectIds) => {
+      const job = await previewImport({ sourceProvider, objectIds, collectionId });
+      openPreview(job);
+    }} previewBusy={busy} />
     <details className="border-b border-base-content/20 pb-4">
-      <summary className="cursor-pointer font-semibold py-2">Add museum objects</summary>
+      <summary className="cursor-pointer font-semibold py-2">Add known object IDs</summary>
       <form onSubmit={submit} className="space-y-3 mt-3 max-w-xl">
-        <p>Enter known museum IDs to start your research list.</p>
-        <div className="form-control space-y-1"><label htmlFor="discovery-museum">Museum</label><select id="discovery-museum" className="select select-bordered w-full" disabled={add.isPending} value={provider} onChange={event => setProvider(event.target.value)}>{Object.entries(museums).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></div>
+        <p>Save objects by their IDs in the source collection.</p>
+        <div className="form-control space-y-1"><label htmlFor="discovery-museum">Source</label><select id="discovery-museum" className="select select-bordered w-full" disabled={add.isPending} value={provider} onChange={event => setProvider(event.target.value)}>{Object.entries(museumNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></div>
         <label className="form-control space-y-1"><span>Object IDs</span><textarea className="textarea textarea-bordered w-full" rows={2} required value={ids} disabled={add.isPending} onChange={event => setIds(event.target.value)} aria-describedby="discovery-ids-help" /></label>
-        <p id="discovery-ids-help" className="text-sm text-base-content/80">Up to 25 numeric IDs, separated by commas or spaces. Adding again keeps your decisions.</p>
+        <p id="discovery-ids-help" className="text-sm text-base-content/80">Up to 25 objects. {objectIdHint(provider)} Adding again keeps your decisions.</p>
         <button className="btn btn-primary" disabled={add.isPending || !account.isSuccess}>{add.isPending ? 'Adding objects…' : 'Add to research list'}</button>
         {validation ? <p role="alert" className="text-error">{validation}</p> : null}
         {add.error ? <p role="alert" className="text-error">{ingestError(add.error)} <button type="button" className="link" onClick={() => list.refetch()}>Reload list</button></p> : null}
@@ -77,7 +89,7 @@ export default function DiscoveriesPage() {
       <p className="text-sm text-base-content/80">{list.data.total} {status === 'all' ? 'saved' : filters.find(([key]) => key === status)[1].toLowerCase()} objects · {list.data.counts.total} of {list.data.limit.toLocaleString()} saved</p>
       {list.data.items.length ? <ul className="divide-y divide-base-content/20">{list.data.items.map(item => <li key={item.id} className="py-5 space-y-3">
         <div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-semibold break-words min-w-0">{item.title}</h2><span className="badge badge-outline shrink-0">{labels[item.decision]}</span></div>
-        <p>{museums[item.sourceProvider]} · {item.museumNumber || item.sourceObjectId}</p>
+        <p>{museumNames[item.sourceProvider]} · {item.museumNumber || item.sourceObjectId}</p>
         <div className="flex flex-wrap items-center gap-2">
           <button className="btn btn-primary btn-sm" disabled={busy || item.decision === 'kept'} onClick={() => change(item, 'kept')}>Keep</button>
           <button className="btn btn-outline btn-sm" disabled={busy || item.decision === 'dismissed'} onClick={() => change(item, 'dismissed')}>Dismiss</button>

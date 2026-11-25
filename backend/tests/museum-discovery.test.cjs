@@ -27,20 +27,20 @@ test('discovery generates explicit spelling, reversed-order, hyphen and finite r
   for (const invalid of ['', ' ', '*', 'unknown*', 'a/b', 'x'.repeat(81), 'one two three four five', ['coin'], null]) assert.throws(() => discoveryQueries(invalid));
 });
 
-test('cold Met search stays within 20 requests, 12 objects, two concurrent requests and fixed allowlisted endpoints', async () => {
+test('cold Met search stays within 33 requests, 25 objects, two concurrent requests and fixed allowlisted endpoints', async () => {
   let active = 0, maximum = 0, calls = 0;
   const fetcher = async (url, options) => {
     assert.equal(options.redirect, 'error');
     assert(options.signal instanceof AbortSignal);
     const target = new URL(url);
     assert.equal(target.hostname, 'collectionapi.metmuseum.org');
-    active++; maximum = Math.max(maximum, active); calls++;
+    active++; maximum = Math.max(maximum, active); calls++; const callIndex = calls;
     await new Promise(resolve => setTimeout(resolve, 2)); active--;
     if (target.pathname.endsWith('/search')) {
       assert.equal(target.pathname, '/public/collection/v1.1/search');
       assert.equal(target.searchParams.get('offset'), '0');
-      assert.equal(target.searchParams.get('limit'), '12');
-      const seed = calls * 100;
+      assert.equal(target.searchParams.get('limit'), '3');
+      const seed = callIndex * 100;
       return Response.json({ total: 500, objectIDs: Array.from({ length: 15 }, (_, i) => seed + i) });
     }
     assert.match(target.pathname, /^\/public\/collection\/v1\/objects\/\d+$/);
@@ -50,12 +50,12 @@ test('cold Met search stays within 20 requests, 12 objects, two concurrent reque
     calls = 0;
     const result = await searchMuseums('met', 'coin jewelry', fetcher);
     assert.equal(result.queries.length, 8);
-    assert.equal(result.items.length, 12);
-    assert.equal(result.requests, 20);
-    assert.equal(calls, 20);
-    assert.equal(result.partial, true);
-    assert(result.warnings.some(message => message.includes('limited sample')));
-    assert(result.queries.every(query => query.returned === 12 && query.limited));
+    assert.equal(result.items.length, 24);
+    assert.equal(result.requests, 32);
+    assert.equal(calls, 32);
+    assert.equal(result.partial, false);
+    assert.equal(result.hasNext, true);
+    assert(result.queries.every(query => query.returned === 3 && query.limited));
   }
   assert.equal(maximum, 2);
 });
@@ -125,22 +125,22 @@ test('shared deadline cancels active requests and prevents remaining calls; unsa
   const malformed = await searchMuseums('met', 'fake', async () => Response.json({ total: 1, objectIDs: ['../secret'] }));
   assert.equal(malformed.items.length, 0); assert.equal(malformed.partial, true);
   await assert.rejects(() => searchMuseums('https://evil.example', 'fake'));
-  assert.equal(discoveryLimits.maxRequests, 20);
+  assert.equal(discoveryLimits.maxRequests, 33);
 });
 
 test('personal decision lookup is bounded to displayed identities and owner/provider parameters', async () => {
-  const result = { provider: 'met', items: Array.from({ length: 20 }, (_, index) => ({ objectId: String(index + 1) })) };
+  const result = { provider: 'met', items: Array.from({ length: 30 }, (_, index) => ({ objectId: String(index + 1) })) };
   const owner = "owner' OR true --";
   let calls = 0;
   const pool = { query: async (sql, args) => {
     calls++;
     assert(!sql.includes(owner));
     assert.match(sql, /user_id=\$1 AND source_provider=\$2 AND source_object_id=ANY\(\$3::text\[\]\)/);
-    assert.deepEqual(args, [owner, 'met', Array.from({ length: 12 }, (_, index) => String(index + 1)), 12]);
+    assert.deepEqual(args, [owner, 'met', Array.from({ length: 25 }, (_, index) => String(index + 1)), 25]);
     return { rows: [{ objectId: '1', id: 'candidate-id', decision: 'dismissed', revision: 3, previousDecision: 'kept' }] };
   } };
   const annotated = await withResearchDecisions(pool, owner, result);
-  assert.equal(calls, 1); assert.equal(annotated.items.length, 12);
+  assert.equal(calls, 1); assert.equal(annotated.items.length, 25);
   assert.deepEqual(annotated.items[0].researchList, { id: 'candidate-id', decision: 'dismissed', revision: 3, previousDecision: 'kept' });
   assert.equal(annotated.items[1].researchList, null);
   assert.equal(result.items[0].researchList, undefined);
@@ -190,4 +190,43 @@ test('authenticated route remembers decisions without writes then selected ID en
     const unavailable = await originalFetch(search, { headers: { 'x-user': 'owner' } });
     assert.equal(unavailable.status, 503); assert.match((await unavailable.json()).error, /migration/);
   } finally { global.fetch = originalFetch; await new Promise(resolve => server.close(resolve)); }
+});
+
+
+test('keyword pages advance upstream offsets without skipping objects and reject invalid pages', async () => {
+  for (const provider of ['met', 'cleveland']) {
+    const fetcher = async url => {
+      const target = new URL(url);
+      if (target.pathname.includes('/objects/')) return Response.json({ objectID: Number(target.pathname.split('/').at(-1)), title: 'Coin' });
+      const offset = Number(target.searchParams.get(provider === 'met' ? 'offset' : 'skip'));
+      const limit = Number(target.searchParams.get('limit'));
+      assert.equal(limit, 25);
+      const ids = Array.from({ length: Math.min(limit, Math.max(0, 56 - offset)) }, (_, i) => offset + i + 1);
+      return Response.json(provider === 'met' ? { total: 56, objectIDs: ids } : { info: { total: 56 }, data: ids.map(id => ({ id, title: 'Coin' })) });
+    };
+    const pages = [];
+    for (let page = 1; page <= 3; page++) {
+      const result = await searchMuseums(provider, 'coin', fetcher, { page });
+      assert.equal(result.page, page); assert.equal(result.totalPages, 3);
+      assert.equal(result.hasNext, page < 3); assert.equal(result.partial, false);
+      pages.push(...result.items.map(item => item.objectId));
+    }
+    assert.deepEqual(pages, Array.from({ length: 56 }, (_, i) => String(i + 1)));
+    for (const page of [0, -1, 1.5, 'bad', ['1'], 401]) await assert.rejects(() => searchMuseums(provider, 'coin', fetcher, { page }), /Choose a page/);
+  }
+});
+
+
+test('last variant page includes result10000 without exceeding the Met offset cap', async () => {
+  const result = await searchMuseums('met', 'coin jewelry', async url => {
+    const target = new URL(url);
+    if (target.pathname.includes('/search')) {
+      assert.equal(target.searchParams.get('offset'), '9999');
+      assert.equal(target.searchParams.get('limit'), '1');
+      return Response.json({ total: 10000, objectIDs: [10000] });
+    }
+    return Response.json({ objectID:10000, title:'Coin' });
+  }, {page:3334});
+  assert.equal(result.totalPages,3334); assert.equal(result.hasNext,false);
+  assert.equal(result.items[0].objectId,'10000'); assert.equal(result.partial,false);
 });

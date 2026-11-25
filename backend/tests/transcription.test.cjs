@@ -27,7 +27,7 @@ before(async () => {
     if (mode === 'wait') return;
     if (mode === 'disconnect') { req.socket.destroy(); return; }
     if (mode === 'unavailable') { res.writeHead(503).end('private upstream details'); return; }
-    const content = mode === 'blank' ? { text: '', notes: [] } : { text: '  ΧΑΙΡΕ\nD·M [illegible]\nשלום  ', notes: ['Literal draft.'] };
+    const content = mode === 'blank' ? { text: '', notes: [] } : { text: '  Χαῖρε\nD·M [illegible]\nש\u05c1לום  ', notes: ['Literal draft.'] };
     const envelope = { done: true, done_reason: mode === 'truncated' ? 'length' : 'stop', message: { content: JSON.stringify(content) } };
     if (mode === 'bad-shape') envelope.message.content = JSON.stringify({ text: 'x', notes: [], extra: true });
     if (mode === 'oversized') envelope.message.content = JSON.stringify({ text: 'x'.repeat(10001), notes: [] });
@@ -41,7 +41,8 @@ before(async () => {
   process.env.LOCAL_VISION_URL = upstreamUrl;
   const app = express();
   app.use(requireSiteAccess);
-  app.use('/api/transcription', createTranscriptionRouter(400));
+  app.use('/api/transcription', createTranscriptionRouter());
+  app.use('/short-timeout', createTranscriptionRouter(400));
   server = http.createServer(app);
   base = await listen(server);
 });
@@ -52,11 +53,11 @@ after(async () => {
     await new Promise(resolve => instance.close(resolve));
   }
 });
-function post({ bytes = png, type = 'image/png', language = 'grc', user = 'approved', signal } = {}) {
+function post({ bytes = png, type = 'image/png', language = 'grc', user = 'approved', signal, path = '/api/transcription' } = {}) {
   const form = new FormData();
   if (bytes) form.append('photo', new Blob([bytes], { type }), 'photo');
   form.append('language', language);
-  return fetch(`${base}/api/transcription`, { method: 'POST', headers: { 'x-test-user': user }, body: form, signal });
+  return fetch(base + path, { method: 'POST', headers: { 'x-test-user': user }, body: form, signal });
 }
 async function error(response, status) {
   assert.equal(response.status, status);
@@ -84,7 +85,7 @@ test('valid photo preserves original script and lines and sends the fixed Ollama
   mode = 'ok';
   const response = await post();
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { text: '  ΧΑΙΡΕ\nD·M [illegible]\nשלום  ', notes: ['Literal draft.'], model: 'qwen3-vl:2b-instruct', provider: 'local-vision' });
+  assert.deepEqual(await response.json(), { text: '  Χαῖρε\nD·M [illegible]\nש\u05c1לום  ', notes: ['Literal draft.'], model: 'qwen3-vl:2b-instruct', provider: 'local-vision' });
   assert.equal(lastRequest.path, '/api/chat');
   const body = lastRequest.body;
   assert.equal(body.stream, false); assert.equal(body.think, false); assert.equal(body.keep_alive, '5m');
@@ -92,6 +93,7 @@ test('valid photo preserves original script and lines and sends the fixed Ollama
   assert.equal(body.format.additionalProperties, false);
   assert.equal(body.messages.length, 1);
   assert.match(body.messages[0].content, /Ancient Greek \(grc\)/);
+  assert.match(body.messages[0].content, /uppercase and lowercase letters, diacritics/);
   const image = await sharp(Buffer.from(body.messages[0].images[0], 'base64')).metadata();
   assert.equal(image.format, 'jpeg');
   // This draft route has no database/artifact dependencies or writes.
@@ -132,7 +134,7 @@ test('blank output has an informative note; upstream errors and malformed/trunca
   assert.equal(body.text, ''); assert.match(body.notes[0], /No readable inscription/);
   for (mode of ['unavailable', 'disconnect', 'malformed', 'truncated', 'bad-shape', 'oversized', 'long-note', 'many-notes', 'large-envelope']) await error(await post(), 502);
   mode = 'wait';
-  await error(await post(), 504);
+  await error(await post({ path: '/short-timeout' }), 504);
   mode = 'ok';
   assert.equal((await post()).status, 200);
 });
@@ -157,7 +159,7 @@ test('concurrent users get retry guidance; cancellation releases the slot', asyn
 
 test('a stalled multipart upload times out and releases the slot', async () => {
   mode = 'ok';
-  const request = http.request(base + '/api/transcription', {
+  const request = http.request(base + '/short-timeout', {
     method: 'POST', headers: { 'x-test-user': 'approved', 'Content-Type': 'multipart/form-data; boundary=stalled' },
   });
   const closed = new Promise(resolve => request.once('error', resolve));

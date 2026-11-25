@@ -145,6 +145,36 @@ test('reader agreement and high OCR scores never certify a transcription', async
   assert(calls.filter(call => call.kind !== 'ocr').every(call => call.body.keep_alive === '5m'));
 });
 
+test('line reader accepts a marked letter as one glyph and preserves its case', async () => {
+  state.wholeMode = 'truncated';
+  state.ocrText = '';
+  state.glyphs = ['Α\u0323', 'α\u0313\u0301', '·'];
+  const result = await runTranscriptionPipeline(jpeg, 'grc', config, AbortSignal.timeout(2000));
+  assert.equal(result.text, state.glyphs.join('').normalize('NFC'));
+  assert.equal(result.lines[0].text, result.text);
+  assert.equal(result.review.automaticAcceptance, false);
+});
+
+test('compares whole marked letters and reports NFC code point offsets in evidence', () => {
+  const comparison = compareReadings('α\u0323 V', 'Α V');
+  assert.equal(comparison.distance, 1);
+  assert.deepEqual(comparison.differences, [{ index: 0, original: 'α\u0323', alternative: 'Α' }]);
+  const later = compareReadings('α\u0323 V', 'α\u0323 U');
+  assert.deepEqual(later.differences, [{ index: 3, original: 'V', alternative: 'U' }]);
+  assert.equal(compareReadings('ש\u05c1', 'ש').differences[0].original, 'ש\u05c1');
+});
+
+test('consensus changes the full marked letter only when alternatives agree on its form', () => {
+  const primary = 'α\u0323 V';
+  assert.deepEqual(consensusReading(primary, 'Α\u0323 V', 'Α V'), { text: primary, changes: [] });
+  const updated = consensusReading(primary, 'Α U', 'Α U');
+  assert.equal(updated.text, 'Α U');
+  assert.deepEqual(updated.changes, [
+    { index: 0, original: 'α\u0323', replacement: 'Α' },
+    { index: 3, original: 'V', replacement: 'U' },
+  ]);
+});
+
 test('whole-photo reading stays primary when glyph rereading or OCR drops a character', async () => {
   state.ocrText = 'VIXI'; state.lines[0].text = 'VIXI'; state.glyphs = Array.from('VIXI');
   const result = await run();
@@ -393,7 +423,7 @@ test('distinct vision models run sequentially and release memory while CPU OCR r
     heldReaders.get('ocr')();
     const result = await pending;
     assert.equal(result.text, 'VIXIT');
-    assert.equal(result.provenance.workflow, 'reader-comparison-v3');
+    assert.equal(result.provenance.workflow, 'reader-comparison-v4');
     assert.equal(result.review.automaticAcceptance, false);
     assert.equal(calls.find(call => call.kind === 'whole').body.keep_alive, 0);
     assert.equal(second.body.keep_alive, 0);

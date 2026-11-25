@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { recordFields } from "./recordFields";
 import ArtifactImage from "./ArtifactImage";
 import { useObjectTypes, useCreateObjectType } from "../../hooks/useObjectTypes";
-import { addPhotoDraft } from "../../lib/inscriptionDrafts";
+import { addPhotoDraft, originalTextInput } from "../../lib/inscriptionDrafts";
 import { hasIncompleteMetadata, prepareRecordDraft, prepareInscriptionDraft } from "../../lib/recordDraft";
 
 const PhotoTranscription = lazy(() => import('./photoTranscription/PhotoTranscription'));
@@ -120,7 +120,7 @@ export default function ArtifactForm({ record, onSubmit, pending, error, submitL
                 const isRequired = required && (key === 'content' || !draftMode);
                 return <div key={key} className={`min-w-0 ${key === "content" || key === "translation" ? "sm:col-span-2" : ""}`}>
                   <label className="label block pb-2" htmlFor={id}>{label}{isRequired ? " *" : " (optional)"}</label>
-                  {key === "content" || key === "translation" ? <textarea id={id} className="textarea textarea-bordered w-full min-h-24" required={isRequired} maxLength={10000} value={entry[key] ?? ''} onChange={event => changeEntry(entry.clientKey, key, event.target.value)} />
+                  {key === "content" || key === "translation" ? <textarea id={id} {...(key === "content" ? originalTextInput : {})} className="textarea textarea-bordered w-full min-h-24" required={isRequired} maxLength={10000} value={entry[key] ?? ''} onChange={event => changeEntry(entry.clientKey, key, event.target.value)} />
                     : <input id={id} className="input input-bordered w-full" required={isRequired} maxLength={10000} value={entry[key] ?? ''} onChange={event => changeEntry(entry.clientKey, key, event.target.value)} />}
                 </div>;
               })}

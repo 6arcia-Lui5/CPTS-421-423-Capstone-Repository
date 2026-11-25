@@ -1,6 +1,6 @@
 import { prepareExport } from "./export";
 import { Router } from "express";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { getAuth } from "@clerk/express";
 import { ApiError, uuid, text, sourceUrl, parseSearch, camel, allColumns, writable, restoreInscriptions } from "./validation";
 import { transaction, owned, readable, record, recordSelect, event } from "./database";
@@ -10,6 +10,9 @@ import { registerImports } from "./imports";
 import { registerDiscoveries } from "./discoveries";
 import { registerImages } from "./images";
 import { registerDiscovery } from "./discovery";
+import { registerExplore } from "./explore";
+import { registerChicagoPhotos } from "./chicagoPhotos";
+import { currentSource } from "./currentSource";
 import type { Storage } from "./storage";
 import { museumTerms } from "./museumTerms";
 export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
@@ -25,6 +28,12 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
         next();
     });
     router.get("/terms", (_req, res) => res.json(museumTerms));
+    registerChicagoPhotos(router);
+    registerExplore(router, pool);
+    router.get("/records/:id/source", async (req, res) => {
+        const saved = await readable(pool, uuid(req.params.id), res.locals.userId);
+        res.json(await currentSource(saved.source_provider, saved.source_object_id));
+    });
     router.get("/records", async (req, res) => {
         const s = appendVisibility(parseSearch(req.query, res.locals.userId), catalogAccess(res.locals.userId));
         const c = await pool.connect();
@@ -77,7 +86,10 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
     });
     // Bound visibility values are supplied through a one-row CTE, shared by list/detail/count queries.
     const collectionSelect = () => `WITH viewer AS (SELECT $1::text AS id) SELECT c.*,c.user_id AS "userId",c.time_period AS "timePeriod",c.image_url AS "imageUrl",(SELECT count(*)::integer FROM research_memberships m JOIN records r ON r.id=m.record_id WHERE m.collection_id=c.id AND ${visibilitySql('r', '(SELECT id FROM viewer)')}) AS "recordCount" FROM collections c`;
-    router.get("/collections", async (_req, res) => res.json({ items: (await pool.query(collectionSelect() + " ORDER BY c.\"createdAt\" DESC,c.id LIMIT 200", [catalogAccess().userId])).rows }));
+    router.get("/collections", async (req, res) => {
+        const ownerFilter = req.query.mine === "1" ? " WHERE c.user_id=(SELECT id FROM viewer)" : "";
+        res.json({ items: (await pool.query(collectionSelect() + ownerFilter + " ORDER BY c.\"createdAt\" DESC,c.id LIMIT 200", [catalogAccess().userId])).rows });
+    });
     router.get("/collections/:id", async (req, res) => {
         const r = (await pool.query(collectionSelect() + " WHERE c.id=$2", [catalogAccess().userId, uuid(req.params.id)])).rows[0];
         if (!r)
@@ -96,10 +108,23 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
         }
         return data;
     }
+    async function addMembers(c: PoolClient, id: string, input: unknown) {
+        if (!Array.isArray(input) || !input.length || input.length > 100)
+            throw new ApiError(400, "Choose 1-100 records");
+        const ids = [...new Set(input.map(uuid))];
+        const count = await c.query(`SELECT count(*) FROM records r WHERE r.id=ANY($1::uuid[]) AND ${visibilitySql('r', '$2')}`, [ids, catalogAccess().userId]);
+        if (Number(count.rows[0].count) !== ids.length) throw new ApiError(404, "Record not found");
+        return c.query("INSERT INTO research_memberships(collection_id,record_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING", [id, ids]);
+    }
     router.post("/collections", async (req, res) => {
         const data = collectionData(req.body ?? {});
-        const r = await pool.query(`INSERT INTO collections(title,description,time_period,image_url,user_id) VALUES($1,$2,$3,$4,$5) RETURNING id`, [data.title, data.description, data.time_period, data.image_url, res.locals.userId]);
-        res.status(201).json((await pool.query(collectionSelect() + " WHERE c.id=$2", [catalogAccess().userId, r.rows[0].id])).rows[0]);
+        const collection = await transaction(pool, res.locals.userId, async c => {
+            const r = await c.query(`INSERT INTO collections(title,description,time_period,image_url,user_id) VALUES($1,$2,$3,$4,$5) RETURNING id`, [data.title, data.description, data.time_period, data.image_url, res.locals.userId]);
+            const id = r.rows[0].id;
+            if (req.body?.recordIds !== undefined) await addMembers(c, id, req.body.recordIds);
+            return (await c.query(collectionSelect() + " WHERE c.id=$2", [catalogAccess().userId, id])).rows[0];
+        });
+        res.status(201).json(collection);
     });
     router.patch("/collections/:id", async (req, res) => {
         const id = uuid(req.params.id);
@@ -123,14 +148,9 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
     });
     router.post("/collections/:id/records", async (req, res) => {
         const id = uuid(req.params.id), ids = req.body?.recordIds;
-        if (!Array.isArray(ids) || !ids.length || ids.length > 100)
-            throw new ApiError(400, "Choose 1-100 records");
-        ids.forEach(uuid);
         const result = await transaction(pool, res.locals.userId, async (c) => {
             await owned(c, "collections", id, res.locals.userId, true);
-            if (Number((await c.query(`SELECT count(*) FROM records r WHERE r.id=ANY($1::uuid[]) AND ${visibilitySql('r', '$2')}`, [Array.from(new Set(ids)), catalogAccess().userId])).rows[0].count) !== new Set(ids).size)
-                throw new ApiError(404, "Record not found");
-            const added = await c.query("INSERT INTO research_memberships(collection_id,record_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING", [id, ids]);
+            const added = await addMembers(c, id, ids);
             return { added: added.rowCount, recordCount: Number((await c.query(`SELECT count(*) FROM research_memberships m JOIN records r ON r.id=m.record_id WHERE m.collection_id=$1 AND ${visibilitySql('r', '$2')}`, [id, catalogAccess().userId])).rows[0].count) };
         });
         res.json(result);

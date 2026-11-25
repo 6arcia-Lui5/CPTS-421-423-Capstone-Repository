@@ -2,6 +2,16 @@
 
 This local implementation reads a selected photograph and returns original-script text, alternative machine readings and character disagreements. It does not translate, infer dates/regions, certify readings or save records. All results remain editable drafts.
 
+The photo editor keeps uppercase and lowercase letters and visible diacritics in the draft. Compare the reading against the image before adding it. In reading evidence from `reader-comparison-v4`, a letter and its combining marks form one comparison unit. For example, the difference between `α̣` and `Α` is one replacement. Evidence positions count Unicode code points in the NFC-normalized reading, including spaces. This follows the Unicode definition of a grapheme cluster and EpiDoc’s guidance for literal readings. The catalog currently stores plain-text inscriptions. [Unicode text segmentation](https://unicode.org/reports/tr29/) · [EpiDoc diplomatic transcriptions](https://epidoc.stoa.org/gl/latest/trans-diplomatic.html)
+
+## Export a saved inscription
+
+Open an artifact with saved inscriptions and choose **Download EpiDoc XML**. The file contains one text part per inscription, numbered physical lines, and links from English translations to their originals. It carries the catalog title, repository and inventory number, known language and script labels, dates, production place, findspot and source citations when available. An unrecognized language label is retained verbatim with the language code `und`.
+
+The export copies the existing transcription. The numbered lines follow line breaks in the saved catalog text. Slashes, brackets and dotted letters retain their literal spelling. A scholar can enrich these in an XML editor with elements such as `supplied`, `unclear` and `gap`. For Heidelberg imports the file carries the source credit, editor and license when supplied. **Open the source EpiDoc XML** on the record opens Heidelberg’s scholarly line encoding and editorial markup. [Structure of an EpiDoc edition](https://epidoc.stoa.org/gl/latest/supp-structure.html)
+
+The XML identifies the numbered 9.8 schema for Relax NG and Schematron validation. The [regression fixture](../frontend/unit-tests/fixtures/epidoc-catalog.xml) includes two inscriptions, an empty line, combining characters and XML-reserved punctuation. Its validation used the published schema with SHA-256 `8fae80ec418cd235455380252fb74a1ad7c37806a79e3fb7b93d05264aa08cd3`. [EpiDoc validation instructions](https://sourceforge.net/p/epidoc/wiki/Schema/)
+
 ## Run locally
 
 Install the backend/frontend dependencies using the existing project setup. Install the separate CPU reader as described in [ocr/README.md](../ocr/README.md). Run a local Ollama service with an explicitly downloaded `qwen3-vl:4b-instruct` model, then set these backend environment variables before starting the backend:

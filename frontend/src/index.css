@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @plugin "daisyui/index.js";
 
+@import "./catalog.css";
+
 @plugin "daisyui/theme" {
   name: "bumblebee";
   default: false;

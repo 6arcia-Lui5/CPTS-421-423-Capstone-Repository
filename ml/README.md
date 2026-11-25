@@ -1,14 +1,16 @@
 # Handheld Words: ML models
 
-Two models read an inscription's text and predict **when** and **where** it was
-made. The prediction is compared with the date and region a database lists for
-the record. When they disagree, the record is flagged for review.
+Two models read an inscription's text and estimate its date and broad geographic
+area. The catalog compares these estimates with the object's recorded date and
+findspot. A difference can flag the record for review.
 
 This supports the project goal of finding inconsistencies across epigraphic
 databases: a flag means "the text and the metadata don't agree, a scholar
 should look."
 
 ## What is in this folder
+
+The local neural service uses one PyTorch CPU thread by default for single-inscription checks. Explicit `OMP_NUM_THREADS` or `MKL_NUM_THREADS` settings take precedence. The lightweight hosted package uses the linear model.
 
 | File | Purpose |
 |---|---|
@@ -73,6 +75,14 @@ Labels:
   is used for date.
 
 ## Results
+
+### Heidelberg parallels in the catalog
+
+Open a record with Latin-script inscription text and choose **Check inscription → Similar Heidelberg inscriptions**. The panel shows three cited normalized readings and a second regional estimate derived from the model and its ten nearest reference texts. The original model supplies the primary estimate and review flags. A record's numeric date interval takes precedence over its display date. The regional comparison uses its findspot.
+
+The reference set contains 7,743 distinct training texts from Heidelberg. Lookup runs inside the ML service. The hosted build packages the same references with the lighter baseline checkpoint. Direct clients can request the same result on `/check` or `/check/batch` by setting `include_parallels: true` on a record. `exclude_edh_id` omits a known source identity, including an edited reading. Identical normalized readings are always excluded. Reference lookup requires at least five letters and only A–Z letters after the model's accent normalization. Other valid input still receives the model estimate. [Evaluation and reproduction](../docs/ml-heidelberg-parallels.md) · [Reference corpus credits](models/edh-parallels-LICENSE.md)
+
+### Input normalization
 
 The October 29 local input fixes preserve readable `[[erased letters]]` and reject fewer than five usable characters, matching corpus inclusion. On a reconstructed 1,023-record Latin-heavy EDH test subset, canonical predictions were unchanged; a controlled readable-erasure notation test improved region accuracy from 53.86% to 59.82% and reduced mean date error from 66.99 to 59.12 years. Checkpoints were unchanged. This is notation robustness, not a new general-accuracy score. See [protocol, limits and reproduction commands](../docs/ml-input-evaluation.md).
 

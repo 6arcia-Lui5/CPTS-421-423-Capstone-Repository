@@ -41,6 +41,20 @@ const wholeSchema = { type: "object", additionalProperties: false, required: ["t
     text: { type: "string", maxLength: 10000 }, notes: { type: "array", maxItems: 8, items: { type: "string", maxLength: 300 } },
 } };
 
+export const literalLetterGuidance = "Preserve the visible uppercase and lowercase letters, diacritics and punctuation. Keep combining marks with their letters. Do not add marks from modern spelling.";
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Saved evidence uses offsets in NFC code points. One marked letter can occupy several.
+function indexedGlyphs(text: string) {
+    let length = 0;
+    const glyphs = Array.from(segmenter.segment(text.normalize("NFC")), ({ segment: char }) => {
+        const index = length;
+        length += Array.from(char).length;
+        return { char, index };
+    });
+    return { glyphs, length };
+}
+
 async function vision(photo: Buffer, language: string, glyphs: boolean, config: PipelineConfig, signal: AbortSignal, keepAlive: string | number = "5m") {
     const task = glyphs
         ? "Identify individual visible glyphs in this single inscription line from left to right. Output each observed character separately in glyphs, including a space only at an actual word separation. Never output whole words as one element."
@@ -51,14 +65,14 @@ async function vision(photo: Buffer, language: string, glyphs: boolean, config: 
         headers: { "Content-Type": "application/json", ...(config.visionToken ? { Authorization: `Bearer ${config.visionToken}` } : {}) },
         body: JSON.stringify({ model: config.model, stream: false, think: false, keep_alive: keepAlive,
             options: { temperature: 0, num_ctx: 8192, num_predict: glyphs ? 1024 : 2048 }, format: glyphs ? glyphSchema : wholeSchema,
-            messages: [{ role: "user", content: prompt, images: [photo.toString("base64")] }] }),
+            messages: [{ role: "user", content: `${prompt} ${literalLetterGuidance}`, images: [photo.toString("base64")] }] }),
     }));
     if (envelope.done !== true || envelope.done_reason !== "stop" || typeof envelope.message?.content !== "string") throw new Error("Incomplete vision reading");
     const output = JSON.parse(envelope.message.content);
     if (!output || (glyphs ? Object.keys(output).join(",") !== "glyphs" : Object.keys(output).some(key => !["text", "notes"].includes(key)))) throw new Error("Invalid vision reading");
     if (glyphs) {
         if (!Array.isArray(output.glyphs) || output.glyphs.length > 200 || output.glyphs.some((x: unknown) => typeof x !== "string" ||
-            (!["[illegible]", "[mark]"].includes(x) && Array.from(x.normalize("NFC")).length !== 1))) throw new Error("Invalid glyph reading");
+            (!["[illegible]", "[mark]"].includes(x) && (Array.from(x).length > 12 || indexedGlyphs(x).glyphs.length !== 1)))) throw new Error("Invalid glyph reading");
         return output.glyphs.join("").normalize("NFC").trim();
     }
     if (typeof output.text !== "string" || output.text.length > 10000 || (output.notes !== undefined && (!Array.isArray(output.notes) || output.notes.length > 8 || output.notes.some((note: unknown) => typeof note !== "string" || note.length > 300)))) throw new Error("Invalid vision reading");
@@ -77,9 +91,9 @@ function validLines(raw: unknown, width: number, height: number): OcrLine[] {
 
 /** Whitespace is ignored only for comparison; letter forms, case and punctuation remain distinct. */
 export function compareReadings(primary: string, other: string) {
-    const raw = Array.from(primary.normalize("NFC"));
-    const a = raw.map((char, index) => ({ char, index })).filter(x => !/\s/u.test(x.char));
-    const b = Array.from(other.normalize("NFC")).filter(char => !/\s/u.test(char));
+    const raw = indexedGlyphs(primary);
+    const a = raw.glyphs.filter(x => !/^\s+$/u.test(x.char));
+    const b = indexedGlyphs(other).glyphs.map(x => x.char).filter(char => !/^\s+$/u.test(char));
     const complete = a.length <= 2000 && b.length <= 2000;
     if (!complete) return { complete, distance: null, differences: [], note: "Comparison exceeds its character limit." };
     const cols = b.length + 1, cost = new Uint16Array((a.length + 1) * cols);
@@ -115,10 +129,12 @@ export function consensusReading(primary: string, first: string, second: string)
     }
     const left = edits(a), right = edits(b);
     for (const [key, edit] of left) if (right.get(key)?.alternative === edit.alternative) changes.push({ index: edit.index, original: edit.original, replacement: edit.alternative });
-    const raw = Array.from(primary.normalize("NFC")), insertions = new Map<number, string>(), replacements = new Map<number, string>();
+    if (changes.length === 0) return { text: primary, changes };
+    const raw = indexedGlyphs(primary), insertions = new Map<number, string>(), replacements = new Map<number, string>();
     for (const change of changes) (change.original ? replacements : insertions).set(change.index, change.replacement);
     const out: string[] = [];
-    for (let index = 0; index <= raw.length; index++) { if (insertions.has(index)) out.push(insertions.get(index)!); if (index < raw.length) out.push(replacements.has(index) ? replacements.get(index)! : raw[index]); }
+    for (const { index, char } of raw.glyphs) out.push(insertions.get(index) ?? "", replacements.get(index) ?? char);
+    if (insertions.has(raw.length)) out.push(insertions.get(raw.length)!);
     const text = out.join("");
     return text.length <= 10000 ? { text, changes } : { text: primary, changes: [] };
 }
@@ -201,7 +217,7 @@ export async function runTranscriptionPipeline(photo: Buffer, language: string, 
     return { text: primary, model: config.model, provider: "artifact-pipeline", notes,
         review: { status, automaticAcceptance: false, reason: "Recognition has not passed an independent automatic-acceptance benchmark. Reader agreement is not proof of correctness." },
         readings, comparisons, lines: lineReadings, consensusChanges: consensus.changes,
-        provenance: { workflow: "reader-comparison-v3", imageSha256: createHash("sha256").update(photo).digest("hex"), language,
+        provenance: { workflow: "reader-comparison-v4", imageSha256: createHash("sha256").update(photo).digest("hex"), language,
             configuredReaders: { primaryVision: config.model, secondaryVision: config.secondaryModel || null, ocr: "PP-OCRv5" }, elapsedMs: Date.now() - started },
     };
 }

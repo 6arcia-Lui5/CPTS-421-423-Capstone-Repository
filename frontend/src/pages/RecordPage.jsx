@@ -1,19 +1,25 @@
 import React from 'react'
-import { ArrowLeftIcon, EditIcon, Trash2Icon, CalendarIcon, UserIcon } from 'lucide-react'
+import { ArrowLeftIcon, EditIcon, Trash2Icon } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { useAuth } from '@clerk/react'
 import { useRecord, useDeleteRecord } from '../../hooks/useRecords'
-import { useParams, Link, useNavigate } from 'react-router'
+import { useParams, Link, useNavigate, useLocation } from 'react-router'
 import { recordFields } from '../components/recordFields'
 import InscriptionDetails from '../components/InscriptionDetails'
 import MlReview from '../components/MlReview'
 import ArtifactImages from '../components/ArtifactImages'
 import RecordCuration from '../components/RecordCuration'
 import { useResearchAccess } from '../../hooks/useResearchAccess'
+import { safeHttpUrl, sourceInscriptionNote } from '../../lib/ingestApi'
+import './record.css'
 
 
 function RecordPage() {
   const { id } = useParams();
+  const { state } = useLocation();
+  const origin = state?.catalogFrom;
+  const backTo = typeof origin === 'string' && /^\/(?:search|explore|collections\/[a-z\d-]+)?(?:\?|$)/i.test(origin) ? origin : '/';
+  const backLabel = backTo.startsWith('/explore') ? 'Back to map' : backTo.startsWith('/search') ? 'Back to results' : backTo.startsWith('/collections/') ? 'Back to collection' : 'Back to catalog';
   const { userId } = useAuth();
   const access = useResearchAccess();
   const navigate = useNavigate();
@@ -45,13 +51,21 @@ function RecordPage() {
   }
 
   const isOwner = userId === record.userId || access.data?.role === 'admin';
+  const source = record.sourceProvenance || {};
+  const hasReading = Boolean(record.inscribed || record.inscriptions?.length || sourceInscriptionNote(source) || source.edition || source.editionXml || safeHttpUrl(source.epidocUrl));
+  const attribution = record.sourceProvider === 'chicago' ? source.attribution : null;
+  const artistIds = Array.isArray(attribution?.ids) ? [...new Set(attribution.ids.filter(id => Number.isSafeInteger(id) && id > 0))] : [];
+  const objectFacts = [
+    ['Object type', record.objectType?.name], ['Materials', record.materials],
+    ['Dimensions', record.dimensions], ['Findspot', record.findspot],
+  ].filter(([, value]) => value);
 
 
   return (
-  <div className='max-w-4xl mx-auto space-y-6'>
+  <div className='max-w-5xl mx-auto space-y-6'>
     <div className='flex items-center justify-between'>
-      <Link to="/" className='btn btn-ghost btn-sm gap-1'>
-        <ArrowLeftIcon className='size-4' /> Back
+      <Link to={backTo} className='btn btn-ghost btn-sm gap-1'>
+        <ArrowLeftIcon className='size-4' /> {backLabel}
       </Link>
       {isOwner && (
         <div className='flex gap-2'>
@@ -74,67 +88,45 @@ function RecordPage() {
       )}
     </div>
 
-    <div className='grid lg:grid-cols-2 gap-6'>
-      {/* IMAGE */}
-      <ArtifactImages record={record} isOwner={isOwner} />
+    <header className="record-identity">
+      <h1>{record.itemName}</h1>
+      <p>{[record.museumName, record.museumNumber || record.sourceObjectId, record.dateCulturePeriod].filter(Boolean).join(' · ')}</p>
+    </header>
+    <div className="record-study">
+      <ArtifactImages key={record.id} record={record} isOwner={isOwner} />
+      {hasReading && <InscriptionDetails record={record} entries={record.inscriptions ?? []} />}
+      <div className={hasReading ? 'record-description record-description-wide' : 'record-description'}>
+          <h2 className="record-subtitle">Object details</h2>
+          {record.museumDescription && <p className='whitespace-pre-wrap break-words leading-relaxed'>{record.museumDescription}</p>}
+          {objectFacts.length > 0 && <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            {objectFacts.map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="break-words whitespace-pre-wrap">{value}</dd></div>)}
+          </dl>}
+          {safeHttpUrl(record.sourceUrl) && <a className="link inline-block text-sm" href={safeHttpUrl(record.sourceUrl)} target="_blank" rel="noreferrer">Open source record</a>}
+          {attribution && (attribution.display || attribution.primaryName || artistIds.length > 0) && <div>
+            <h2 className="font-semibold">Museum attribution</h2>
+            <p className="whitespace-pre-wrap">{attribution.display || attribution.primaryName}</p>
+            {artistIds.map(id => <Link key={id} className="link block mt-2 text-sm" to={`/search?chicagoArtist=${id}`}>
+              {artistIds.length === 1 ? "Find records with this attribution" : `Find records with Chicago attribution ${id}`}
+            </Link>)}
+          </div>}
 
-      <div className='card bg-base-300'>
-        <div className='card-body'>
-          <h1 className='card-title text-2xl'>{record.itemName}</h1>
-
-          <div className='flex flex-wrap gap-4 text-sm text-base-content/60 my-2'>
-            <div className='flex items-center gap-1'>
-              <CalendarIcon className='size-4' />
-              {new Date(record.createdAt).toLocaleDateString()}
-            </div>
-            <div className='flex flex-wrap'>
-              <UserIcon className='size-4' />
-              {record.user?.name}
-            </div>
-          </div>
-
-          <div className='divider my-2'></div>
-
-          <p className='text-base-content/80 leading-relaxed'>{record.museumDescription}</p>
-
-          {record.user && (
-            <>
-              <div className='divider my-2'></div>
-              <div className='flex items-center gap-3'>
-                <div className='avatar'>
-                  <div className='w-12 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2'>
-                    <img
-                      src={record.user.imageUrl}
-                      alt={record.user.name}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <p className='font-semibold'>{record.user.name}</p>
-                  <p className='text-xs text-base-content/50'>Creator</p>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+          <p className="text-sm text-base-content/70">Added {new Date(record.createdAt).toLocaleDateString()}{record.user?.name && ` by ${record.user.name}`}</p>
       </div>
     </div>
-
-    <InscriptionDetails entries={record.inscriptions} />
     <RecordCuration key={record.id} record={record} isOwner={isOwner} canReadHistory={Boolean(access.data?.canReview)} />
     <MlReview key={`${record.id}-${record.updatedAt}`} record={record} />
 
     {/* Relevant Details */}
     <div className='card bg-base-300'>
       <div className='card-body'>
-        <h1 className='card-title text-2xl font-bold'>Overview</h1>
+        <h2 className='card-title text-2xl font-bold'>Overview</h2>
         <div className='divider my-2'></div>
           <dl className='grid gap-3'>
             {recordFields.filter(field => !field.condition || record[field.condition.field] === field.condition.value).map(({ key, label, type }) => {
               const value = type === 'object-type' ? record.objectType?.name : record[key];
               if (value === null || value === undefined || value === '') return null;
               return <div key={key}>
-                <dt className='font-semibold'>{label}</dt>
+                <dt className='font-semibold'>{key === 'productionPlace' && record.sourceProvider === 'chicago' ? 'Place of origin (Chicago)' : label}</dt>
                 <dd className='text-base-content/80 whitespace-pre-wrap break-words'>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}</dd>
               </div>;
             })}

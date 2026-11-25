@@ -2,7 +2,7 @@ import type { Router } from "express";
 import type { Pool } from "pg";
 import { boundedUpload } from "./upload";
 import { ApiError, uuid, allColumns, columns } from "./validation";
-import { transaction, event } from "./database";
+import { transaction, event, owned } from "./database";
 import { museumRows, sources } from "./sources";
 import { spreadsheetRows } from "./spreadsheet";
 import { canRead, catalogAccess, visibilitySql } from "./access";
@@ -16,7 +16,7 @@ function progress(rows: any[]) {
 }
 function view(job: any) {
     const rows = job.payload.rows, p = progress(rows);
-    return { id: job.id, sourceType: job.source_type, sourceProvider: job.source_provider, status: job.status, ...job.payload, summary: { total: rows.length, valid: rows.filter((r: any) => !r.errors.length).length, invalid: p.errors, duplicates: rows.filter((r: any) => r.duplicate).length }, progress: p };
+    return { id: job.id, sourceType: job.source_type, sourceProvider: job.source_provider, status: job.status, collectionId: null, collectionTitle: null, ...job.payload, summary: { total: rows.length, valid: rows.filter((r: any) => !r.errors.length).length, invalid: p.errors, duplicates: rows.filter((r: any) => r.duplicate).length }, progress: p };
 }
 async function safeView(pool: Pool, job: any, userId: string) {
     const copy = structuredClone(job);
@@ -47,6 +47,8 @@ export function registerImports(router: Router, pool: Pool) {
     });
     router.post("/imports/preview", upload, async (req, res) => {
         let payload: any, sourceType: string, provider: string | null = null;
+        const collection = req.body?.collectionId == null ? null :
+            await owned(pool, "collections", uuid(req.body.collectionId), res.locals.userId);
         if (req.file) {
             let mapping;
             try {
@@ -68,6 +70,10 @@ export function registerImports(router: Router, pool: Pool) {
             provider = req.body?.sourceProvider;
             payload = { rows: await museumRows(provider!, req.body?.objectIds) };
             sourceType = "museum";
+        }
+        if (collection) {
+            payload.collectionId = collection.id;
+            payload.collectionTitle = collection.title;
         }
         const encoded = JSON.stringify(payload);
         if (Buffer.byteLength(encoded) > 2 * 1024 * 1024)
@@ -109,6 +115,8 @@ export function registerImports(router: Router, pool: Pool) {
     });
     router.get("/imports/:id", async (req, res) => res.json(await safeView(pool, await getJob(pool, uuid(req.params.id), res.locals.userId), res.locals.userId)));
     router.post("/imports/:id/commit", async (req, res) => {
+        if (req.body?.collectionId !== undefined)
+            throw new ApiError(400, "The destination was saved with this preview. Create another preview to change it.");
         if (req.body?.skipDuplicates !== undefined && req.body.skipDuplicates !== true)
             throw new ApiError(400, "Duplicates can only be skipped");
         const selected = req.body?.rowNumbers;
@@ -119,6 +127,9 @@ export function registerImports(router: Router, pool: Pool) {
             const rows = job.payload.rows;
             const candidates = rows.filter((r: any) => !r.state && !r.errors.length && (!selected || selected.includes(r.rowNumber))).slice(0, 25);
             const recordIds: string[] = [];
+            const collectionId = job.payload.collectionId;
+            if (collectionId && candidates.length)
+                await owned(c, "collections", collectionId, res.locals.userId, true);
             // Acquire shared identities in a stable order across different jobs.
             const identities = Array.from(new Set(candidates.filter((r: any) => !r.duplicate).map((r: any) => identityOf(r.data)).filter(Boolean))) as string[];
             for (const identity of identities.sort())
@@ -179,6 +190,8 @@ export function registerImports(router: Router, pool: Pool) {
                 row.recordId = id;
                 recordIds.push(id);
             }
+            if (collectionId && recordIds.length)
+                await c.query("INSERT INTO research_memberships(collection_id,record_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING", [collectionId, recordIds]);
             const p = progress(rows);
             job.status = p.remaining ? "partial" : p.errors ? "completed_with_errors" : "completed";
             await c.query("UPDATE research_imports SET payload=$2,status=$3,updated_at=now() WHERE id=$1", [job.id, JSON.stringify(job.payload), job.status]);

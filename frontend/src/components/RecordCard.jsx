@@ -1,71 +1,25 @@
-import { Link } from "react-router";
+import { ArrowUpRight } from "lucide-react";
+import RecordLink from "./RecordLink";
 import ResearchImage from "./ResearchImage";
-import RecordMetadata from './research/RecordMetadata';
+import { formatYear } from "./research/catalogParams";
 
-const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
-const RecordCard = ({ record }) => {
-    const isNew = new Date(record.createdAt) > oneWeekAgo;
-
-    return (
-        <Link
-            to={`/record/${record.id}`}
-            className="card bg-base-300 hover:bg-base-200 transition-colors"
-        >
-            <figure className="px-4 pt-4">
-                <ResearchImage record={record}
-                    className="rounded-xl h-48 w-full object-contain bg-white p-3" />
-            </figure>
-
-            <div className="card-body p-4">
-                <h2 className="card-title text-base">
-                    {record.itemName}
-
-                    {isNew && (
-                        <span className="badge badge-outline badge-sm shrink-0 border-base-content/25 text-base-content">
-                            NEW
-                        </span>
-                    )}
-                </h2>
-
-                {record.museumDescription && (
-                    <p className="text-sm text-base-content/70 line-clamp-2">
-                        {record.museumDescription}
-                    </p>
-                )}
-
-                <RecordMetadata record={record} />
-                <div className="divider my-1"></div>
-
-                <div className="flex items-center justify-between">
-                    {record.user && (
-                        <div className="flex items-center gap-2">
-                            <div className="avatar">
-                                <div className="w-6 rounded-full ring-1 ring-primary">
-                                    {record.user.imageUrl ? (
-                                        <img
-                                            src={record.user.imageUrl}
-                                            alt={record.user.name}
-                                        />
-                                    ) : null}
-                                </div>
-                            </div>
-
-                            <span className="text-xs text-base-content/60">
-                                {record.user.name}
-                            </span>
-                        </div>
-                    )}
-
-                    {record.objectType?.name && (
-                        <span className="badge badge-outline badge-sm">
-                            {record.objectType.name}
-                        </span>
-                    )}
-                </div>
-            </div>
-        </Link>
-    );
-};
-
-export default RecordCard;
+export default function RecordCard({ record }) {
+  const years = [...new Set([record.dateStart, record.dateEnd].map(formatYear).filter(Boolean))].join(" – ");
+  const date = record.dateCulturePeriod || years;
+  const excerpt = record.inscriptions?.find(entry => entry.content?.trim())?.content;
+  const attribution = record.sourceProvenance?.attribution?.display;
+  const facts = [record.materials, record.productionPlace].filter(Boolean).join(" · ");
+  const fallback = excerpt
+    ? <div className="catalog-reading"><span>Inscription excerpt</span><blockquote dir="auto">{excerpt}</blockquote></div>
+    : (attribution || facts) && <div className="catalog-facts">
+      <span>{record.imageSourceUrl || record.primaryImage ? "Image unavailable" : "Object details"}</span>
+      <strong>{attribution || record.objectType?.name}</strong><p>{facts}</p>
+    </div>;
+  return <RecordLink id={record.id} className="catalog-object">
+    <div className="catalog-object-photo"><ResearchImage record={record} className="catalog-object-image" fallback={fallback} /></div>
+    <div className="catalog-object-title"><h3>{record.itemName}</h3><ArrowUpRight size={16} aria-hidden="true" /></div>
+    {date && <p>{date}</p>}
+    {record.museumName && <p>{record.museumName}</p>}
+    {record.moderationStatus && record.moderationStatus !== "approved" && <p className="object-status">{record.moderationStatus === "changes_requested" ? "Changes requested" : "Pending approval"}</p>}
+  </RecordLink>;
+}

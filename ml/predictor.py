@@ -40,6 +40,10 @@ def norm_region(r):
     if not r:
         return None
     r = r.strip()
+    if "," in r:
+        return r  # Composite catalog places need an explicit geographic mapping.
+    if re.search(r"\(regio [ivx]+\)\??$", r, re.IGNORECASE):
+        return "Italia"
     # accepts an area, a province ("Baetica") or a modern name ("Spain")
     return to_area(USEP_REGION.get(r.lower(), r)) or r
 

@@ -76,6 +76,26 @@ test('real PostgreSQL discovery decisions survive fresh server and pool with bou
     }
     assert.equal((await pool.query("SELECT version FROM research_migrations WHERE version='discovery_decisions_003'")).rowCount, 1);
     for (const user of ['owner', 'other', 'quota']) await pool.query('INSERT INTO users(id,email,name) VALUES($1,$2,$1)', [user, `${user}@example.test`]);
+    await t.test('new museum constraints preserve case, spaced and multipart IDs alongside older providers', async () => {
+      assert.equal((await pool.query("SELECT version FROM research_migrations WHERE version='mia_smk_sources_005'")).rowCount, 1);
+      assert.equal((await pool.query("SELECT version FROM research_migrations WHERE version='isicily_source_006'")).rowCount, 1);
+      const save = "INSERT INTO research_discoveries(user_id,source_provider,source_object_id,title,source_url,retrieved_at) VALUES('owner',$1,$2,'Test','https://example.org',now())";
+      const db = await pool.connect();
+      try {
+        await db.query('BEGIN');
+        for (const [provider, sourceId] of [['isicily','ISic000612'], ['smk','KKSgb15513 verso'], ['smk','KKSgb22167/8'], ['mia','109279'], ['edh','HD000018'], ['met','17']]) {
+          assert.equal((await db.query(save, [provider, sourceId])).rowCount, 1);
+        }
+        await db.query('SAVEPOINT valid_ids');
+        for (const [provider, sourceId] of [['isicily','ISic000000'], ['isicily','612'], ['smk','A/../B'], ['mia','KMS6086'], ['edh','KMS6086'], ['unknown','123']]) {
+          await assert.rejects(db.query(save, [provider, sourceId]), error => error.code === '23514');
+          await db.query('ROLLBACK TO SAVEPOINT valid_ids');
+        }
+      } finally {
+        await db.query('ROLLBACK');
+        db.release();
+      }
+    });
     configureApprovedAccounts(['owner', 'other', 'quota', 'new-account']);
     await start();
     let id, revision;

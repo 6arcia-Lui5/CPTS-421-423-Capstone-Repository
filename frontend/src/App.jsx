@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router";
+import { lazy, Suspense } from "react";
 import HomePage from "./pages/HomePage";
 import CollectionPage from "./pages/CollectionPage";
 import CollectionDetailPage from "./pages/CollectionDetailPage";
@@ -16,6 +17,7 @@ import RequireSignIn from "./components/RequireSignIn";
 import RequireSiteAccess from "./components/RequireSiteAccess";
 import AppLayout from "./components/AppLayout";
 import useAuthReq from "../hooks/useAuthReq";
+const ExplorePage = lazy(() => import("./pages/ExplorePage"));
 
 function App() {
   useAuthReq();
@@ -31,6 +33,7 @@ function App() {
           <Route path="/collections/:id" element={<CollectionDetailPage />} />
           <Route path="/record/:id" element={<RecordPage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/explore" element={<Suspense fallback={<p role="status">Loading explorer…</p>}><ExplorePage /></Suspense>} />
           <Route path="/terms" element={<MuseumTermsPage />} />
           {!import.meta.env.DEV && (
             <Route path="/signup/*" element={

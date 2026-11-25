@@ -298,6 +298,57 @@ test('real PostgreSQL research semantics in explicitly supplied disposable schem
                 }
             });
         });
+        await t.test('a saved import pins its collection and rechecks ownership on each batch', async () => {
+            const other = 'collection-test-' + randomUUID();
+            let collectionId, jobId;
+            await pool.query('INSERT INTO users(id,email,name) VALUES($1,$2,$1)', [other, other + '@example.test']);
+            try {
+                await withResearchHttp(pool, owner, async send => {
+                    const create = await send('POST', '/collections', { title: 'Collection import test' });
+                    assert.equal(create.status, 201, await create.clone().text());
+                    const collection = await create.json();
+                    collectionId = collection.id;
+                    const form = new FormData();
+                    form.set('file', new Blob(['Title,Accession\nFirst fixture,one\nSecond fixture,two'], { type: 'text/csv' }), 'objects.csv');
+                    form.set('mapping', JSON.stringify({ Accession: 'museumNumber' }));
+                    form.set('collectionId', collection.id);
+                    assert.equal((await send('POST', '/imports/preview', form, other)).status, 403);
+                    const preview = await send('POST', '/imports/preview', form);
+                    assert.equal(preview.status, 201, await preview.clone().text());
+                    const job = await preview.json();
+                    jobId = job.id;
+                    const route = '/imports/' + job.id;
+                    const reload = async () => (await send('GET', route)).json();
+                    assert.equal((await reload()).collectionId, collection.id);
+                    const first = { rowNumbers: [job.rows[0].rowNumber] };
+                    const second = { rowNumbers: [job.rows[1].rowNumber] };
+                    assert.equal((await send('POST', route + '/commit', { ...first, collectionId: null })).status, 400);
+                    const commits = await Promise.all([send('POST', route + '/commit', first), send('POST', route + '/commit', first)]);
+                    for (const response of commits) assert.equal(response.status, 200, await response.clone().text());
+                    const results = await Promise.all(commits.map(response => response.json()));
+                    assert.equal(results.flatMap(result => result.recordIds).length, 1);
+                    await pool.query('UPDATE collections SET user_id=$1 WHERE id=$2', [other, collection.id]);
+                    assert.equal((await send('POST', route + '/commit', second)).status, 403);
+                    assert.equal((await reload()).progress.remaining, 1);
+                    assert.equal((await pool.query("SELECT id FROM records WHERE item_name='Second fixture'")).rowCount, 0);
+                    await pool.query('UPDATE collections SET user_id=$1 WHERE id=$2', [owner, collection.id]);
+                    assert.equal((await send('POST', route + '/commit', second)).status, 200);
+                    const members = await (await send('GET', '/records?collectionId=' + collection.id)).json();
+                    assert.deepEqual(members.items.map(item => item.itemName).sort(), ['First fixture', 'Second fixture']);
+                    assert(members.items.every(item => item.userId === owner && item.moderationStatus === 'pending'));
+                    assert.equal((await reload()).status, 'completed');
+                    form.set('collectionId', randomUUID());
+                    assert.equal((await send('POST', '/imports/preview', form)).status, 404);
+                }, [owner, other]);
+            } finally {
+                if (jobId) {
+                    await pool.query("DELETE FROM records WHERE source_provenance->>'importJobId'=$1 AND user_id=$2", [jobId, owner]);
+                    await pool.query('DELETE FROM research_imports WHERE id=$1 AND user_id=$2', [jobId, owner]);
+                }
+                if (collectionId) await pool.query('DELETE FROM collections WHERE id=$1', [collectionId]);
+                await pool.query('DELETE FROM users WHERE id=$1', [other]);
+            }
+        });
         await t.test('publication defaults and invalidation are enforced by database triggers independently of API payloads', async () => {
             const id = randomUUID();
             const child = randomUUID();

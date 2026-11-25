@@ -1,4 +1,4 @@
-export const FILTER_FIELDS = ["q", "expandTerms", "museum", "material", "language", "script", "place", "objectTypeId", "reviewStatus", "sourceProvider", "dateFrom", "dateTo"];
+export const FILTER_FIELDS = ["q", "expandTerms", "museum", "material", "language", "script", "place", "objectTypeId", "reviewStatus", "sourceProvider", "dateFrom", "dateTo", "chicagoArtist"];
 const SORTS = new Set(["newest", "oldest", "title", "updated"]);
 
 export function parseCatalogParams(input) {

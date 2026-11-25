@@ -99,20 +99,40 @@ test("missing records and records without inscription text do not call the model
   assert.equal(modelCalls, callsBefore);
 });
 
-test("stored-record checks join inscriptions and forward the listed dating and place", async () => {
+test("stored-record checks join inscriptions and compare against the findspot", async () => {
   storedRecord = {
-    id: "one", dateCulturePeriod: "2nd-3rd century CE", productionPlace: "Italy",
+    id: "one", dateCulturePeriod: "2nd-3rd century CE", productionPlace: "Greece", findspot: "Italy",
     inscriptions: [{ content: "D M" }, { content: "VIXIT" }],
   };
   const response = await check("/api/ml/records/one/check");
   assert.equal(response.status, 200);
   assert.deepEqual(received.body, {
-    id: "one", text: "D M VIXIT", not_before: 101, not_after: 300, region: "Italy",
+    id: "one", text: "D M VIXIT", not_before: 101, not_after: 300, region: "Italy", include_parallels: true,
   });
   assert.deepEqual(await response.json(), {
     recordId: "one", listedDating: "2nd-3rd century CE", listedRegion: "Italy", dateNote: null, ...prediction,
     comparison: { date: { compared: true, reason: null }, region: { compared: true, reason: null } },
   });
+});
+
+test("an imported record uses numeric dates and excludes itself from Heidelberg parallels", async () => {
+  storedRecord = { id: "one", sourceProvider: "edh", sourceObjectId: "HD000018",
+    dateCulturePeriod: "early Imperial", dateStart: -20, dateEnd: 40,
+    productionPlace: "Italy", inscriptions: [{ content: "DIS MANIBVS" }] };
+  const response = await check("/api/ml/records/one/check");
+  assert.equal(response.status, 200);
+  assert.deepEqual(received.body, { id: "one", text: "DIS MANIBVS", not_before: -20, not_after: 40,
+    region: null, include_parallels: true, exclude_edh_id: "HD000018" });
+  const result = await response.json();
+  assert.equal(result.listedDating, "20 BCE to 40 CE");
+  assert.deepEqual(result.comparison.region, { compared: false, reason: "missing" });
+  for (const [start, end] of [[100, 50], [null, 50], [100, null]]) {
+    Object.assign(storedRecord, { dateStart: start, dateEnd: end });
+    const result = await (await check("/api/ml/records/one/check")).json();
+    assert.deepEqual(result.comparison.date, { compared: false, reason: "invalid_range" });
+    assert.equal(received.body.not_before, null);
+    assert.equal(received.body.not_after, null);
+  }
 });
 
 test("a model-service failure returns JSON without breaking catalog access", async () => {
@@ -123,6 +143,26 @@ test("a model-service failure returns JSON without breaking catalog access", asy
     assert.equal((await response.json()).error, "ML service unavailable");
     assert.equal((await check("/api/access")).status, 204);
   } finally { modelStatus = 200; }
+});
+
+test("Heidelberg geography uses the source only while the imported findspot still matches", async () => {
+  const source = { objectId: "HD000018", modernFindspot: "Refojos de Lima",
+    findspotRegion: "Viana do Castelo", findspotCountry: "Portugal" };
+  storedRecord = { id: "one", sourceProvider: "edh", sourceObjectId: source.objectId, sourceProvenance: source,
+    findspot: "Refojos de Lima, Viana do Castelo, Portugal", inscriptions: [{ content: "DIS MANIBVS" }] };
+  const run = async () => (await check("/api/ml/records/one/check")).json();
+  assert.match((await run()).regionBasis, /modern location.*Hispania/);
+  assert.equal(received.body.region, "Hispania");
+  source.romanProvince = "Hispania citerior";
+  assert.match((await run()).regionBasis, /Roman province/);
+  assert.equal(received.body.region, "Hispania citerior");
+  storedRecord.findspot = "Baetica";
+  assert.equal((await run()).regionBasis, undefined);
+  assert.equal(received.body.region, "Baetica");
+  Object.assign(source, { modernFindspot: null, findspotRegion: null, findspotCountry: "Italy", romanProvince: null });
+  storedRecord.findspot = "Italy";
+  assert.deepEqual((await run()).comparison.region, { compared: false, reason: "unrecognized" });
+  assert.equal(received.body.region, null);
 });
 
 test("insufficient inscription text returns actionable input guidance through both ML routes", async () => {
@@ -167,7 +207,7 @@ test("stored checks distinguish absent, unsupported and partial comparisons with
     ['1800 CE', null, 'outside_range', 'missing'],
     ['100-200 CE', 'unknown place', null, 'unrecognized'],
   ]) {
-    storedRecord = { id: 'one', dateCulturePeriod: dating, productionPlace: place, inscriptions: [{ content: 'D M VIXIT' }] };
+    storedRecord = { id: 'one', dateCulturePeriod: dating, findspot: place, inscriptions: [{ content: 'D M VIXIT' }] };
     if (place === 'unknown place') prediction.region_note = 'Unknown model region';
     try {
       const response = await check('/api/ml/records/one/check');

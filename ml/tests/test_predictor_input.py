@@ -12,7 +12,7 @@ sys.path.insert(0, str(ML))
 import torch
 
 from build_dataset import leiden_to_stone, normalize
-from predictor import Predictor, clean, prepare_text
+from predictor import Predictor, clean, norm_region, prepare_text
 
 
 def previous_clean(text):
@@ -23,6 +23,10 @@ def previous_clean(text):
 
 
 class NormalizationTests(unittest.TestCase):
+    def test_province_and_composite_findspot(self):
+        self.assertEqual(norm_region("Latium et Campania (Regio I)"), "Italia")
+        self.assertEqual(norm_region("Greece, New York"), "Greece, New York")
+
     def test_readable_erased_letters_are_kept(self):
         self.assertEqual(clean("DIS [[MANIBVS]] SACRVM"), "dis manibvs sacrvm")
         self.assertEqual(previous_clean("DIS [[MANIBVS]] SACRVM"), "dis # sacrvm")

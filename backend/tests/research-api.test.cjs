@@ -257,13 +257,17 @@ test('museum commits retain durable source provenance and source image links wit
         return realFetch(url, options);
     };
     try {
-        const previewResponse = await request('/imports/preview', { method: 'POST', ...json({ sourceProvider: 'met', objectIds: ['777'] }) });
+        const collection = await (await request('/collections', { method: 'POST', ...json({ title: 'Imported museum coins' }) })).json();
+        const previewResponse = await request('/imports/preview', { method: 'POST', ...json({ sourceProvider: 'met', objectIds: ['777'], collectionId: collection.id }) });
         assert.equal(previewResponse.status, 201);
         const p = await previewResponse.json();
         assert.equal(p.rows[0].data.imagery, null);
         const result = await request('/imports/' + p.id + '/commit', { method: 'POST', ...json({}) });
         assert.equal(result.status, 200, await result.clone().text());
         const imported = pool.state.records.find(r => r.source_object_id === '777');
+        assert.deepEqual(pool.state.members.filter(m => m.collection_id === collection.id).map(m => m.record_id), [imported.id]);
+        assert.equal(p.collectionId, collection.id);
+        assert.equal(p.collectionTitle, collection.title);
         assert.equal(imported.source_provenance.credit, 'Museum credit');
         assert.equal(imported.source_provenance.importJobId, p.id);
         assert.equal(imported.user_id, 'owner');

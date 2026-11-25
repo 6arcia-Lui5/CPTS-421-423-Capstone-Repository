@@ -5,8 +5,26 @@ import { MODES, FULL_CROP, validatePhoto, downloadPhoto, decodePhoto, renderPhot
 import { getTranscriptionStatus, transcribePhoto, getMuseumTranscriptionPhoto } from '../../../lib/api';
 import { sourceUrl, metObjectId } from '../../../lib/artifactImages';
 import { readingStatus } from '../../../lib/readingStatus';
+import { fitPhotoReading, originalTextInput } from '../../../lib/inscriptionDrafts';
 
 const READING_LABELS = { whole_photo: 'Full-photo reading', secondary_vision: 'Second photo reading', consensus: 'Combined reading', line_glyphs: 'Individual-line reading', ocr: 'OCR reading' };
+
+function AlternativeReading({ reading, onUse }) {
+  const label = READING_LABELS[reading.kind] || 'Machine reading';
+  const text = reading.text || '';
+  const long = text.length > 320 || text.split('\n').length > 8;
+  const content = <>
+    <pre dir="auto" className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere] font-sans">{text || 'No text detected'}</pre>
+    {text && <button type="button" className="btn btn-ghost btn-xs" aria-label={`Use this reading: ${label}`} onClick={onUse}>Use this reading</button>}
+  </>;
+  return long ? <details>
+    <summary className="cursor-pointer text-sm font-medium">{label} <span className="font-normal text-base-content/70">· {text.length.toLocaleString()} characters</span></summary>
+    <div className="mt-2">{content}</div>
+  </details> : <div>
+    <p className="text-sm font-medium">{label}</p>
+    {content}
+  </div>;
+}
 
 export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
   const [photo, setPhoto] = useState(null);
@@ -167,7 +185,7 @@ export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
         text = await activeJob.recognize(bytes, mode);
       }
       if (generation.current !== token) return;
-      setDraft({ content: text.slice(0, 10000), ...MODES[mode], translation: '', notes, model, evidence });
+      setDraft({ content: fitPhotoReading(text), ...MODES[mode], translation: '', notes, model, evidence });
       setNotice(text.trim() ? (text.length > 10000 ? 'Only the first 10,000 characters fit in this draft. Crop a smaller area and retry to transcribe the rest separately.' : 'Draft ready. Review and edit it before adding.') : 'No text was found. Crop closer to the letters, rotate the photo, check the language, or try a clearer photo.');
     } catch (failure) {
       if (generation.current === token) setError(method !== 'browser'
@@ -240,21 +258,17 @@ export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
           {busy && <button type="button" className="btn btn-ghost" onClick={() => { invalidate(); setNotice('Transcription cancelled. You can try again.'); }}>Cancel transcription</button>}
         </div>
         {busy && <div role="status"><p>{progress.status || 'Loading recognition'}{progress.progress === null ? '...' : `: ${Math.round(Math.max(0, Math.min(1, progress.progress || 0)) * 100)}%`}</p><progress className="progress w-full" max="1" value={progress.progress ?? undefined} aria-label="Transcription progress" /></div>}
-        {draft && <fieldset className="space-y-3">
+        {draft && <fieldset className="min-w-0 space-y-3">
           <legend className="font-semibold mb-2">Draft reading</legend>
           {draft.evidence && <p className="font-medium">{readingStatus(draft.evidence.review?.status)}</p>}
           <label className="block">Original inscription text
-            <textarea dir="auto" className="textarea textarea-bordered w-full min-h-40 mt-1" maxLength={10000} value={draft.content} onChange={event => setDraft(current => ({ ...current, content: event.target.value }))} />
+            <textarea {...originalTextInput} className="textarea textarea-bordered w-full min-h-40 mt-1" maxLength={10000} value={draft.content} onChange={event => setDraft(current => ({ ...current, content: event.target.value }))} />
           </label>
           {draft.evidence && <div className="space-y-2">
             <details>
               <summary className="cursor-pointer text-sm underline underline-offset-4">Compare readings</summary>
               <div className="space-y-3 mt-3">
-                {draft.evidence.readings?.map((reading, index) => <div key={index}>
-                  <p className="text-xs font-medium">{READING_LABELS[reading.kind] || 'Machine reading'}</p>
-                  <pre dir="auto" className="text-sm whitespace-pre-wrap break-words font-sans">{reading.text || 'No text detected'}</pre>
-                  {reading.text && <button type="button" className="btn btn-ghost btn-xs" onClick={() => setDraft(current => ({ ...current, content: reading.text, selectedReadingKind: reading.kind }))}>Use this reading</button>}
-                </div>)}
+                {draft.evidence.readings?.map((reading, index) => <AlternativeReading key={index} reading={reading} onUse={() => setDraft(current => ({ ...current, content: fitPhotoReading(reading.text), selectedReadingKind: reading.kind }))} />)}
                 {draft.evidence.comparisons?.filter(reading => reading.comparison?.distance > 0).map((reading, index) => <div key={index}>
                   <p className="text-xs">{READING_LABELS[reading.kind] || 'Machine reading'}: {reading.comparison.distance} character differences, ignoring whitespace.</p>
                   <p dir="auto" className="text-sm break-words">{reading.comparison.differences?.slice(0, 30).map((difference, j) => <span key={j} className="inline-block border border-warning rounded px-1 mr-1 mb-1">{difference.original || '∅'} → {difference.alternative || '∅'}</span>)}</p>
@@ -277,7 +291,7 @@ export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
             <input className="input input-bordered w-full mt-1" maxLength={10000} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />
           </label>)}
           <button type="button" className="btn btn-primary" disabled={full || !draft.content.trim() || !draft.language.trim() || !draft.script.trim()} onClick={() => { onAdd(draft); setDraft(null); setNotice('Transcription added to the form. Save the artifact to keep it.'); }}>Add transcription</button>
-          <p className="text-sm">Review against the photo before adding.</p>
+          <p className="text-sm">Check letter case, diacritics, punctuation and line breaks against the photo.</p>
         </fieldset>}
       </div>
     </div>}

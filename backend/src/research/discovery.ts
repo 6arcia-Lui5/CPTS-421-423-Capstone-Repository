@@ -2,8 +2,10 @@ import type { Router } from "express";
 import type { Pool } from "pg";
 import { ApiError } from "./validation";
 import { boundedJson, normalizeMuseum } from "./sources";
+import { canonicalObjectId, isProvider, objectUrl, searchUrl, sources } from "./collectionSources";
+import type { SearchProvider } from "./collectionSources";
 
-export const discoveryLimits = Object.freeze({ maxQueries: 8, maxRequests: 20, maxResults: 12, deadlineMs: 18000 });
+export const discoveryLimits = Object.freeze({ maxQueries: 8, maxRequests: 33, maxResults: 25, deadlineMs: 18000 });
 // Explicit, reviewable vocabulary. These are finite expansions, not upstream wildcard syntax.
 export const discoveryRoots: Readonly<Record<string, readonly string[]>> = Object.freeze({
     "blunder*": ["blunder", "blundered", "blundering"],
@@ -46,9 +48,26 @@ export function discoveryQueries(value: unknown) {
 
 type QueryResult = { query: string; total: number; returned: number; limited: boolean; error?: string };
 type Candidate = { id: string; body?: any; matches: string[] };
-export async function searchMuseums(provider: unknown, value: unknown, fetcher: typeof fetch = fetch, options: { signal?: AbortSignal; deadlineMs?: number } = {}) {
-    if (provider !== "met" && provider !== "cleveland") throw new ApiError(400, "Choose Met or Cleveland.");
+function unpackSearch(provider: SearchProvider, body: any): { total: number; raw: any[] | null; candidate: (entry: any) => { id: unknown; body?: any } } {
+    switch (provider) {
+        case "met": return { total: body.total, raw: body.objectIDs, candidate: id => ({ id }) };
+        case "chicago":
+        case "cleveland": return { total: provider === "chicago" ? body.pagination?.total : body.info?.total,
+            raw: body.data, candidate: entry => ({ id: entry?.id, body: { data: entry } }) };
+        case "edh": return { total: body.total, raw: body.items, candidate: entry => ({ id: entry?.id, body: { items: [entry] } }) };
+        case "smk": return { total: body.found, raw: body.items, candidate: entry => ({ id: entry?.object_number, body: { items: [entry] } }) };
+        case "mia": return { total: body.hits?.total?.value, raw: body.hits?.hits, candidate: hit => ({ id: hit?._id, body: hit?._source }) };
+    }
+}
+export async function searchMuseums(provider: unknown, value: unknown, fetcher: typeof fetch = fetch, options: { signal?: AbortSignal; deadlineMs?: number; page?: unknown } = {}) {
+    if (!isProvider(provider)) throw new ApiError(400, "Choose a supported museum or inscription database.");
+    if (provider === "isicily") throw new ApiError(400, "Use an I.Sicily object ID to look up its published edition.");
     const plan = discoveryQueries(value);
+    const page = Number(options.page ?? 1);
+    const perQuery = Math.floor(discoveryLimits.maxResults / plan.queries.length);
+    const maxPages = Math.ceil(10000 / perQuery);
+    if (!Number.isInteger(page) || page < 1 || page > maxPages || Array.isArray(options.page)) throw new ApiError(400, `Choose a page from 1 to ${maxPages}.`);
+    const offset = (page - 1) * perQuery;
     const controller = new AbortController();
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     const timer = setTimeout(() => controller.abort(), Math.min(options.deadlineMs ?? discoveryLimits.deadlineMs, discoveryLimits.deadlineMs));
@@ -76,22 +95,23 @@ export async function searchMuseums(provider: unknown, value: unknown, fetcher: 
     try {
         await parallel(plan.queries, async (query, index) => {
             try {
-                const url = new URL(provider === "met" ? "https://collectionapi.metmuseum.org/public/collection/v1.1/search" : "https://openaccess-api.clevelandart.org/api/artworks/");
-                url.searchParams.set("q", query);
-                url.searchParams.set("limit", String(discoveryLimits.maxResults));
-                url.searchParams.set(provider === "met" ? "offset" : "skip", "0");
-                if (provider === "cleveland") url.searchParams.set("fields", "id,title,images,accession_number,share_license_status");
-                const body = await request(url.href);
-                const total = provider === "met" ? body.total : body.info?.total;
-                const raw = provider === "met" ? body.objectIDs : body.data;
+                const body = await request(searchUrl(provider, query, offset, Math.min(perQuery, 10000 - offset)));
+                const { total, raw, candidate } = unpackSearch(provider, body);
                 if (!Number.isSafeInteger(total) || total < 0 || !(Array.isArray(raw) || total === 0 && raw === null)) throw Error("Invalid source response");
-                const entries = (raw || []).slice(0, discoveryLimits.maxResults);
-                pages[index] = entries.map((entry: any) => {
-                    const id = String(provider === "met" ? entry : entry?.id);
-                    if (!/^[1-9]\d{0,9}$/.test(id)) throw Error("Invalid source ID");
-                    return { id, ...(provider === "cleveland" ? { body: { data: entry } } : {}), matches: [query] };
+                if (provider === "mia" && (body.timed_out || body._shards?.failed > 0 || body.hits?.total?.relation === "gte"))
+                    warnings.add("Minneapolis reported incomplete matches or a lower-bound count. Narrow your search for more specific results.");
+                const entries = (raw || []).slice(0, Math.min(perQuery, 10000 - offset));
+                pages[index] = entries.flatMap(entry => {
+                    const object = candidate(entry);
+                    const rawId = String(object.id);
+                    const id = canonicalObjectId(provider, rawId);
+                    if (!id || id !== rawId) {
+                        warnings.add("Some objects had unsupported source IDs and could not be loaded.");
+                        return [];
+                    }
+                    return [{ id, body: object.body, matches: [query] }];
                 });
-                queryResults[index] = { query, total, returned: entries.length, limited: total > entries.length || (raw?.length ?? 0) > entries.length };
+                queryResults[index] = { query, total, returned: entries.length, limited: total > offset + entries.length };
             } catch (error) {
                 pages[index] = [];
                 queryResults[index] = { query, total: 0, returned: 0, limited: false, error: failure(error) };
@@ -107,22 +127,23 @@ export async function searchMuseums(provider: unknown, value: unknown, fetcher: 
             else candidates.set(candidate.id, candidate);
         }
         if (plan.limited) warnings.add("Query variants were limited to eight. Search individual terms for wider coverage.");
-        if (queryResults.some(query => query.limited) || candidates.size > discoveryLimits.maxResults)
-            warnings.add("Showing a limited sample: at most 12 matches per query and 12 objects overall. Narrow your search to explore further.");
+        if (queryResults.some(query => query.total > 10000))
+            warnings.add("This search shows up to the first 10,000 matches per query. Narrow your keywords to explore further.");
         if (queryResults.some(query => query.error)) warnings.add("Some museum queries failed. These results are incomplete; retry the search.");
         const items: any[] = [];
         await parallel([...candidates.values()].slice(0, discoveryLimits.maxResults), async (candidate, index) => {
             try {
-                const body = candidate.body ?? await request(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${candidate.id}`);
+                const body = candidate.body ?? await request(objectUrl(provider, candidate.id));
                 const normalized = normalizeMuseum(provider, candidate.id, body);
                 if (normalized.errors.length) throw Error("Missing title");
-                items[index] = { key: `${provider}:${candidate.id}`, provider, objectId: candidate.id, itemName: normalized.data.itemName, museumName: normalized.data.museumName, imageSourceUrl: normalized.data.imageSourceUrl, sourceUrl: normalized.source.url, retrievedAt: normalized.source.retrievedAt, matches: candidate.matches };
+                items[index] = { key: `${provider}:${candidate.id}`, provider, objectId: candidate.id, itemName: normalized.data.itemName, museumName: normalized.data.museumName || sources.find(source => source.id === provider)!.name, imageSourceUrl: normalized.data.imageSourceUrl, sourceUrl: normalized.source.url, retrievedAt: normalized.source.retrievedAt, matches: candidate.matches };
             } catch {
                 warnings.add("Some object details could not be loaded. These results are incomplete; retry the search.");
             }
         });
         if (signal.aborted) warnings.add("Search time limit reached. Results may be incomplete; try a narrower term.");
-        return { provider, input: plan.input, queries: queryResults, items: items.filter(Boolean), partial: warnings.size > 0, warnings: [...warnings], limits: discoveryLimits, requests };
+        const totalPages = Math.min(maxPages, Math.max(1, ...queryResults.map(query => Math.ceil(query.total / perQuery))));
+        return { provider, input: plan.input, queries: queryResults, items: items.filter(Boolean), page, pageSize: discoveryLimits.maxResults, totalPages, hasNext: page < totalPages, partial: warnings.size > 0, warnings: [...warnings], limits: discoveryLimits, requests };
     } finally {
         clearTimeout(timer);
         controller.abort();
@@ -140,13 +161,13 @@ export async function withResearchDecisions(pool: Pick<Pool, "query">, userId: s
 
 export function registerDiscovery(router: Router, pool: Pool) {
     router.get("/discovery/search", async (req, res) => {
-        if (Object.keys(req.query).some(key => !["provider", "q"].includes(key))) throw new ApiError(400, "Only provider and q are supported.");
+        if (Object.keys(req.query).some(key => !["provider", "q", "page"].includes(key))) throw new ApiError(400, "Only provider, q and page are supported.");
         const controller = new AbortController();
         const cancel = () => { if (!res.writableEnded) controller.abort(); };
         res.on("close", cancel);
         res.setHeader("Cache-Control", "no-store");
         try {
-            const result = await searchMuseums(req.query.provider, req.query.q, fetch, { signal: controller.signal });
+            const result = await searchMuseums(req.query.provider, req.query.q, fetch, { signal: controller.signal, page: req.query.page });
             res.json(await withResearchDecisions(pool, res.locals.userId, result));
         }
         finally { res.off("close", cancel); }

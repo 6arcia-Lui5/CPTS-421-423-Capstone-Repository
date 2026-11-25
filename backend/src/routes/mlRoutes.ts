@@ -35,6 +35,55 @@ export function parseDating(text?: string | null): { notBefore: number | null; n
 
 class MlInputError extends Error {}
 
+// Mainland districts/provinces with an attested, single broad model area.
+// The fallback is deliberately bounded to these names in the EDH catalog.
+const iberianDistricts: Record<string, ReadonlySet<string>> = {
+    Portugal: new Set(["Beja", "Braga", "Bragança", "Castelo Branco", "Évora",
+        "Faro", "Guarda", "Leiria", "Lisboa", "Portalegre", "Porto", "Santarém", "Setúbal",
+        "Viana do Castelo", "Vila Real", "Viseu"]),
+    Spain: new Set(["Córdoba", "Badajoz", "Cáceres", "Sevilla", "Tarragona"]),
+};
+
+function catalogRegion(record: { findspot?: string | null; sourceProvider?: string | null;
+    sourceObjectId?: string | null; sourceProvenance?: unknown }) {
+    const place = record.findspot?.trim() || null;
+    const current = { label: place, basis: null };
+    if (!place || record.sourceProvider !== "edh" || !record.sourceProvenance || typeof record.sourceProvenance !== "object") return current;
+    const s = record.sourceProvenance as Record<string, unknown>;
+    const imported = [s.ancientFindspot || s.modernFindspot, s.findspotRegion, s.findspotCountry].filter(Boolean).join(", ").trim();
+    if (!record.sourceObjectId || s.objectId !== record.sourceObjectId || imported !== place) return current;
+    if (typeof s.romanProvince === "string" && s.romanProvince.trim()) {
+        return { label: s.romanProvince.trim(), basis: `Heidelberg records ${s.romanProvince.trim()} as the Roman province of this findspot.` };
+    }
+    if (typeof s.findspotCountry === "string" && typeof s.findspotRegion === "string" &&
+        Object.hasOwn(iberianDistricts, s.findspotCountry) && iberianDistricts[s.findspotCountry].has(s.findspotRegion)) {
+        return { label: "Hispania", basis: `Heidelberg lists ${s.findspotRegion}, ${s.findspotCountry}. The comparison maps this modern location to the broad model region Hispania.` };
+    }
+    // A composite findspot or a modern country alone can span several modeled regions.
+    return place.includes(",") || place === s.findspotCountry ? { label: null, basis: null } : current;
+}
+
+function catalogDating(record: { dateCulturePeriod?: string | null; dateStart?: number | null; dateEnd?: number | null }) {
+    const structured = record.dateStart != null || record.dateEnd != null;
+    const { notBefore, notAfter } = structured
+        ? { notBefore: record.dateStart, notAfter: record.dateEnd }
+        : parseDating(record.dateCulturePeriod);
+    const valid = notBefore != null && notAfter != null && notBefore <= notAfter;
+    const yearLabel = (year: number) => year < 0 ? `${-year} BCE` : year > 0 ? `${year} CE` : "BCE/CE boundary";
+    const listed = structured && valid ? `${yearLabel(notBefore)} to ${yearLabel(notAfter)}` : record.dateCulturePeriod;
+    if (valid && notBefore >= -800 && notAfter <= 1000) {
+        return { notBefore, notAfter, listed, reason: null, note: null };
+    }
+    const reason = valid ? "outside_range" : structured ? "invalid_range" : record.dateCulturePeriod?.trim() ? "unrecognized" : "missing";
+    const notes = {
+        outside_range: "The catalog date is outside the model's supported range, so date metadata was not checked.",
+        invalid_range: "The numeric date range needs an ordered start and end before it can be checked.",
+        unrecognized: "The catalog date was not parsed, so date metadata was not checked.",
+        missing: "The catalog has no recorded date.",
+    };
+    return { notBefore: null, notAfter: null, listed, reason, note: notes[reason] };
+}
+
 async function callMl(path: string, body: unknown) {
     const r = await fetch(`${ML_URL}${path}`, {
         method: "POST",
@@ -70,25 +119,27 @@ router.get("/records/:id/check", async (req: Request, res: Response) => {
         const texts = (record.inscriptions || []).map(i => i.content).filter(Boolean);
         if (!texts.length) return res.status(400).json({ error: "Record has no inscription text" });
 
-        const { notBefore, notAfter } = parseDating(record.dateCulturePeriod);
-        const supportedDate = notBefore !== null && notAfter !== null && notBefore >= -800 && notAfter <= 1000;
-        const listedRegion = record.productionPlace?.trim() || record.findspot?.trim() || null;
+        const dating = catalogDating(record);
+        const region = catalogRegion(record);
+        const listedRegion = region.label;
         const result = await callMl("/check", {
             id: record.id,
             text: texts.join(" "),
-            not_before: supportedDate ? notBefore : null,
-            not_after: supportedDate ? notAfter : null,
+            not_before: dating.notBefore,
+            not_after: dating.notAfter,
             region: listedRegion,
+            include_parallels: true,
+            ...(record.sourceProvider === "edh" && /^HD\d{6}$/.test(record.sourceObjectId ?? "")
+                ? { exclude_edh_id: record.sourceObjectId } : {}),
         });
         res.json({
-            recordId: record.id, listedDating: record.dateCulturePeriod, listedRegion,
-            dateNote: supportedDate ? null : notBefore === null
-                ? "The catalog date was not parsed. Use an explicit range such as 100-200 CE or 2nd century BCE; date metadata was not checked."
-                : "The catalog date is outside the model's supported range; date metadata was not checked.",
+            recordId: record.id, listedDating: dating.listed, listedRegion, dateNote: dating.note,
+            ...(region.basis ? { regionBasis: region.basis } : {}),
             ...result,
             comparison: {
-                date: { compared: supportedDate, reason: supportedDate ? null : !record.dateCulturePeriod?.trim() ? 'missing' : notBefore === null ? 'unrecognized' : 'outside_range' },
-                region: { compared: Boolean(listedRegion) && !result.region_note, reason: !listedRegion ? 'missing' : result.region_note ? 'unrecognized' : null },
+                date: { compared: dating.reason === null, reason: dating.reason },
+                region: { compared: Boolean(listedRegion) && !result.region_note,
+                    reason: !record.findspot?.trim() ? 'missing' : !listedRegion || result.region_note ? 'unrecognized' : null },
             },
         });
     } catch (e) {
