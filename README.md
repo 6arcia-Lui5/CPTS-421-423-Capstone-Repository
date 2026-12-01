@@ -21,6 +21,7 @@ The [product plan and pilot results](docs/product-refinement-plan.md) cover the 
 - **Manage photographs:** attach source links or store permitted originals with captions, credits and licenses. Multiple views, primary-image selection and original downloads are supported.
 - **Review submissions:** administrators and trusted reviewers approve records or request changes. Editorial approval is separate from scholarly certainty.
 - **Track changes:** inspect revision history and restore earlier research data. Conflicting edits are rejected so one researcher does not silently overwrite another's work.
+- **Suggest a materials correction.** On another researcher's approved artifact, open **Suggest a materials correction**, enter the proposed materials and cite a source. Open **My Records** to see incoming suggestions and decisions on suggestions you sent. The owner can accept or decline. Acceptance credits the contributor in revision history and returns the artifact to editorial review. If the recorded materials have changed, the owner sees the current value and can decline the outdated suggestion.
 
 The catalog requires an approved Clerk account. Contributors can edit their own records and see approved records plus their own submissions. Reviewers can inspect all submissions; administrators can also edit any artifact and manage reviewer assignments. Administrator access is configured on the backend. Creating an account alone does not grant catalog access.
 
@@ -103,7 +104,7 @@ node --env-file=.env scripts/migrate-research.cjs public --allow-public --previe
 node --env-file=.env scripts/migrate-research.cjs public --allow-public
 ```
 
-The first command creates the baseline tables. The next two preview and apply the ordered research-catalog, moderation, and discovery-decision migrations. Application startup does not apply migrations.
+The first command creates the baseline tables. The next two preview and apply the ordered catalog migrations, including `007_material_corrections.sql` for suggestions and their decisions. Application startup does not apply migrations.
 
 For an existing database, follow the [migration and backup instructions](backend/RESEARCH_API.md#postgresql-migration-and-recovery) before changing its schema. Do not use `db:push` as an upgrade procedure for a shared catalog. A non-public schema must already contain the baseline tables; set `DATABASE_SCHEMA` to the schema used by the migrations.
 
@@ -127,7 +128,7 @@ The application uses React/Vite, Express/TypeScript, PostgreSQL/Drizzle and Cler
 For the research catalog deployment:
 
 - Deploy `backend` and `frontend` as separate Vercel projects. Set the backend's `FRONTEND_URL` and the frontend's `VITE_API_URL` to their hosted addresses.
-- Apply all three ordered database migrations before enabling the updated application. Configure approved accounts and administrator IDs on the backend.
+- Apply the ordered database migrations through `007_material_corrections.sql` before enabling this release. Configure approved accounts and administrator IDs on the backend.
 - Use a private Cloudflare R2 bucket for hosted uploads. Uploads are disabled in production until storage is configured. The local filesystem adapter is for development only.
 - Host model services separately if recognition or date/region checks must work from the website. A hosted backend cannot reach a researcher's localhost. A local helper currently produces text for review and manual transfer; the integrated local-worker connection is not implemented.
 - Back up PostgreSQL and uploaded image files separately, and verify recovery before relying on the catalog as the only research archive.
@@ -167,6 +168,11 @@ Browser checks use real Clerk test accounts. For write-workflow checks, run `npm
 - `ml`: date/region models and service.
 - `ocr`: CPU photo recognition service.
 - `scripts`: local transcription and evaluation tools.
+
+## Team contributions
+
+- **Luis Garcia** worked on the database setup, API routes, account synchronization and record creation. He also prototyped field-level edit suggestions, contributor credit and notification delivery. The materials workflow adapts those ideas to the catalog's existing editorial review and revision history. His branch also includes earlier editor, login and notification-bell designs. [Record creation](https://github.com/6arcia-Lui5/CPTS-421-423-Capstone-Repository/pull/6) · [Correction prototype](https://github.com/6arcia-Lui5/CPTS-421-423-Capstone-Repository/tree/login-plus-search)
+- **Nicholas (Nick) Vendeland** fixed collection lookup, search routing, API helpers and stale record lists. He also developed the date and region models and their evaluation. Researchers can use the resulting suggestions to review catalog metadata. [Catalog fixes](https://github.com/6arcia-Lui5/CPTS-421-423-Capstone-Repository/pull/8) · [Model integration](https://github.com/6arcia-Lui5/CPTS-421-423-Capstone-Repository/pull/10)
 
 ## Sprint 5 implementation and tracking
 

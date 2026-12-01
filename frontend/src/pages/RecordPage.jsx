@@ -9,6 +9,7 @@ import InscriptionDetails from '../components/InscriptionDetails'
 import MlReview from '../components/MlReview'
 import ArtifactImages from '../components/ArtifactImages'
 import RecordCuration from '../components/RecordCuration'
+import { SuggestMaterials } from '../components/MaterialCorrections'
 import { useResearchAccess } from '../../hooks/useResearchAccess'
 import { safeHttpUrl, sourceInscriptionNote } from '../../lib/ingestApi'
 import { catalogDate } from '../components/research/catalogParams'
@@ -106,6 +107,8 @@ function RecordPage() {
             {objectFacts.map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="break-words whitespace-pre-wrap">{value}</dd></div>)}
           </dl>}
           {safeHttpUrl(record.sourceUrl) && <a className="link inline-block text-sm" href={safeHttpUrl(record.sourceUrl)} target="_blank" rel="noreferrer">Open source record</a>}
+          {userId && userId !== record.userId && record.moderationStatus === 'approved' &&
+            <SuggestMaterials key={`${record.id}-${userId}`} record={record} userId={userId} />}
           {attribution && (attribution.display || attribution.primaryName || artistIds.length > 0) && <div>
             <h2 className="font-semibold">Museum attribution</h2>
             <p className="whitespace-pre-wrap">{attribution.display || attribution.primaryName}</p>

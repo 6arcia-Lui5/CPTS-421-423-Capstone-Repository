@@ -40,6 +40,82 @@ async function approve(request, admin, id) {
 }
 test.beforeEach(() => test.skip(process.env.E2E_RESEARCH !== '1' || process.env.E2E_MODERATION !== '1', 'Requires the isolated research/moderation workflow.'));
 
+test('materials corrections reach their owner, preserve attribution and return accepted records to review', async ({ browser, request }) => {
+  test.setTimeout(180000);
+  const contexts = [];
+  try {
+    const owner = await login(browser, 0); contexts.push(owner.context);
+    const sender = await login(browser, 1); contexts.push(sender.context);
+    const admin = await login(browser, 4); contexts.push(admin.context);
+    const runtimeErrors = [];
+    for (const person of [owner, sender]) person.page.on('pageerror', error => runtimeErrors.push(error.message));
+    const ownerHeaders = await auth(owner), senderHeaders = await auth(sender);
+    const sync = await request.post(`${api}/users/sync`, {
+      headers: senderHeaders, data: { email: 'researcher@example.test', name: 'Materials researcher' },
+    });
+    expect(sync.status()).toBe(200);
+    const title = 'Materials study ' + Date.now();
+    const create = await request.post(`${api}/records`, { headers: ownerHeaders,
+      data: { itemName: title, materials: 'Copper', saveAsDraft: true } });
+    expect(create.status()).toBe(201);
+    const { id } = await create.json();
+    await approve(request, admin, id);
+    const card = page => page.getByRole('region', { name: 'Materials corrections' }).getByRole('article').filter({ hasText: title });
+    await sender.page.setViewportSize({ width: 390, height: 844 });
+    await sender.page.goto(`/record/${id}`);
+    await sender.page.getByText('Suggest a materials correction', { exact: true }).click();
+    await sender.page.getByLabel('Proposed materials').fill('Bronze');
+    await sender.page.getByLabel('Supporting source').fill('Museum catalogue, plate 14');
+    const posted = sender.page.waitForResponse(r => r.url().endsWith('/material-corrections') && r.request().method() === 'POST');
+    await sender.page.getByRole('button', { name: 'Send suggestion' }).click();
+    const sent = await posted;
+    expect(sent.status()).toBe(201);
+    const suggestion = await sent.json();
+    const retry = await request.post(sent.url(), { headers: senderHeaders, data: sent.request().postDataJSON() });
+    expect(retry.status()).toBe(200);
+    expect(await retry.json()).toEqual(suggestion);
+    const decision = `${api}/research/material-corrections/${suggestion.id}/decision`;
+    await expect(sender.page.getByText('Suggestion sent to the record owner.', { exact: false })).toBeVisible();
+    expect(await sender.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await request.post(decision, { headers: senderHeaders, data: { status: 'accepted' } })).status()).toBe(404);
+    const adminInbox = await request.get(`${api}/research/material-corrections`, { headers: await auth(admin) });
+    expect((await adminInbox.json()).items.some(s => s.id === suggestion.id)).toBe(false);
+    await owner.page.goto('/profile');
+    await expect(card(owner.page)).toContainText('Museum catalogue, plate 14');
+    await card(owner.page).getByRole('button', { name: 'Accept correction' }).click();
+    await expect(card(owner.page)).toContainText('Accepted');
+    expect((await request.post(decision, { headers: ownerHeaders, data: { status: 'accepted' } })).status()).toBe(200);
+    expect(await getRecord(request, owner, id)).toMatchObject({ userId: owner.userId, materials: 'Bronze', moderationStatus: 'pending' });
+    const history = await request.get(`${api}/research/records/${id}/history`, { headers: ownerHeaders });
+    const credited = (await history.json()).items.filter(item => item.action === 'correction');
+    expect(credited).toHaveLength(1);
+    expect(credited[0]).toMatchObject({ actorId: sender.userId, summary: expect.stringContaining('Museum catalogue, plate 14') });
+    await sender.page.goto('/profile');
+    await expect(card(sender.page)).toContainText('Accepted');
+    await expect(card(sender.page).getByRole('link')).toHaveCount(0);
+
+    await approve(request, admin, id);
+    const newSuggestion = await request.post(`${api}/research/records/${id}/material-corrections`, {
+      headers: await auth(sender), data: { id: crypto.randomUUID(), originalMaterials: 'Bronze', materials: 'Gold', citation: 'Study B' } });
+    expect(newSuggestion.status()).toBe(201);
+    const second = await newSuggestion.json();
+    const edit = await request.put(`${api}/records/${id}`, { headers: await auth(owner), data: { materials: 'Silver' } });
+    expect(edit.status()).toBe(200);
+    expect((await request.post(`${api}/research/material-corrections/${second.id}/decision`, {
+      headers: await auth(owner), data: { status: 'accepted' } })).status()).toBe(409);
+    await owner.page.reload();
+    const stale = card(owner.page).filter({ hasText: 'Study B' });
+    await expect(stale).toContainText('The materials have changed to Silver');
+    await expect(stale.getByRole('button', { name: 'Accept correction' })).toBeDisabled();
+    await stale.getByRole('button', { name: 'Decline correction' }).click();
+    await expect(stale).toContainText('Declined');
+    await sender.page.reload();
+    await expect(card(sender.page).filter({ hasText: 'Study B' })).toContainText('Declined');
+    expect((await getRecord(request, owner, id)).materials).toBe('Silver');
+    expect(runtimeErrors).toEqual([]);
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
 test('concurrent admin edits cannot overwrite a researcher’s unsaved fields or deleted inscriptions', async ({ browser, request }) => {
   test.setTimeout(120000);
   const author = await login(browser, 0);

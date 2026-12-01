@@ -5,6 +5,7 @@ import { useCatalogLocation, useResearchRecords } from "../../hooks/useResearchC
 import { CatalogPagination, CatalogSort, QueryError } from "../components/research/CatalogFeedback";
 import ArtifactRow from "../components/research/ArtifactRow";
 import LoadingSpinner from "../components/LoadingSpinner";
+import { CorrectionInbox } from "../components/MaterialCorrections";
 import {
   PlusIcon,
   PackageIcon,
@@ -43,6 +44,7 @@ const ProfilePage = () => {
         </Link>
       </div>
 
+      {userId && <CorrectionInbox key={userId} userId={userId} />}
       {/* Records */}
       <div className="flex flex-wrap items-center justify-between gap-3"><Link to="/collections" className="link text-sm">Manage collections</Link><CatalogSort params={location.params} update={location.update} /></div>
       {deleteRecord.isError ? <QueryError error={deleteRecord.error} /> : null}

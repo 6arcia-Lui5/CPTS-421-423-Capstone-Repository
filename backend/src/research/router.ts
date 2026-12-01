@@ -7,6 +7,7 @@ import { ApiError, uuid, text, sourceUrl, parseSearch, camel, allColumns, writab
 import { transaction, owned, readable, record, recordSelect, event } from "./database";
 import { appendVisibility, canRead, catalogAccess, catalogContext, elevated, visibilitySql } from "./access";
 import { registerModeration } from "./moderation";
+import { registerMaterialCorrections } from "./materialCorrections";
 import { registerImports } from "./imports";
 import { registerDiscoveries } from "./discoveries";
 import { registerImages } from "./images";
@@ -235,6 +236,7 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
     });
     registerDiscovery(router, pool);
     registerModeration(router, pool);
+    registerMaterialCorrections(router, pool);
     registerImports(router, pool);
     registerDiscoveries(router, pool);
     registerImages(router, pool, imageStorage);
