@@ -14,6 +14,8 @@ const root = path.resolve(backend, "..");
 const frontend = path.join(root, "frontend");
 const local = path.join(root, ".local");
 const schemaName = `artifact_e2e_${Date.now()}_${randomBytes(4).toString("hex")}`;
+const previewRoot = path.join(local, "workflow-previews");
+const previewDirectory = path.join(previewRoot, schemaName);
 const identifier = value => '"' + value.replaceAll('"', '""') + '"';
 const children = [];
 const apiOrigin = "http://localhost:3307";
@@ -135,8 +137,8 @@ async function main() {
     serve(path.join(backend, "dist/index.js"), [], { cwd: backend, env });
     await ready(apiOrigin + "/api/access", 401);
     const browserEnv = { ...process.env, NODE_ENV: "production", VITE_API_URL: apiOrigin + "/api" };
-    await run(path.join(frontend, "node_modules/vite/bin/vite.js"), ["build"], { cwd: frontend, env: browserEnv });
-    serve(path.join(frontend, "node_modules/vite/bin/vite.js"), ["preview", "--host", "127.0.0.1", "--port", "5317", "--strictPort"], { cwd: frontend, env: browserEnv });
+    await run(path.join(frontend, "node_modules/vite/bin/vite.js"), ["build", "--outDir", previewDirectory], { cwd: frontend, env: browserEnv });
+    serve(path.join(frontend, "node_modules/vite/bin/vite.js"), ["preview", "--outDir", previewDirectory, "--host", "127.0.0.1", "--port", "5317", "--strictPort"], { cwd: frontend, env: browserEnv });
     await ready(frontendOrigin, 200);
     await run(path.join(frontend, "node_modules/@playwright/test/cli.js"), ["test", "--output", path.join(local, "workflow-results"), ...process.argv.slice(2)], {
       cwd: frontend, env: { ...process.env, E2E_HOSTED: "1", E2E_WRITE: "1", E2E_ML: process.env.E2E_ML || "1", E2E_FRONTEND_URL: frontendOrigin, E2E_API_URL: apiOrigin + "/api", E2E_FIXTURE: path.join(local, "workflow-fixture.json") },
@@ -147,6 +149,9 @@ async function main() {
     if (created && /^artifact_e2e_\d+_[0-9a-f]{8}$/.test(schemaName)) {
       await pool.query(`DROP SCHEMA ${identifier(schemaName)} CASCADE`);
       console.log(`Removed disposable schema ${schemaName}.`);
+    }
+    if (path.dirname(previewDirectory) === previewRoot && /^artifact_e2e_\d+_[0-9a-f]{8}$/.test(path.basename(previewDirectory))) {
+      fs.rmSync(previewDirectory, { recursive: true, force: true });
     }
     const imageRoot = path.resolve(local, "workflow-images");
     const imageDirectory = path.resolve(imageRoot, schemaName);

@@ -143,8 +143,8 @@ function ImportPreview({ job, reload, editMapping, hasOriginalFile }) {
   return <section className="card bg-base-300" aria-labelledby="import-preview-title"><div className="card-body space-y-5 max-sm:px-4">
     <div className="space-y-2">
       <h2 id="import-preview-title" ref={heading} tabIndex={-1} className="card-title focus:outline-none">Import preview</h2>
-      {headline && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-[1_1_6.5rem]">
+      {headline && <div className="flex items-center gap-2 sm:gap-3">
+        <div className="min-w-0 flex-1">
           <p className="break-words text-lg font-semibold sm:text-xl">{headline}</p>
           {onlyDuplicate && <p className="text-sm text-base-content/75">Already in the catalog. Nothing to import.</p>}
         </div>
