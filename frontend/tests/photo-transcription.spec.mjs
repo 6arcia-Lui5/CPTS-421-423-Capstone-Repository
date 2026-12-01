@@ -36,6 +36,7 @@ async function session(page, request) {
 
 async function openPanel(page, id) {
   await page.goto(`/edit/${id}`);
+  await page.getByRole('button', { name: 'Inscriptions', exact: true }).click();
   await page.getByRole('button', { name: 'Transcribe a photo', exact: true }).click();
   const panel = page.locator('#photo-transcription-panel');
   await panel.getByText('Reading options', { exact: true }).click();
@@ -133,6 +134,7 @@ test('an existing museum image can be selected without uploading a local file', 
   const { fixture } = await session(page, request);
   await page.goto(`/edit/${fixture.ownId}`);
   await page.getByRole('textbox', { name: 'Image Source URL', exact: true }).fill('https://www.metmuseum.org/art/collection/search/256771');
+  await page.getByRole('button', { name: 'Inscriptions', exact: true }).click();
   await page.getByRole('button', { name: 'Transcribe a photo', exact: true }).click();
   const panel = page.locator('#photo-transcription-panel');
   await panel.getByRole('button', { name: 'Use catalog image', exact: true }).click();

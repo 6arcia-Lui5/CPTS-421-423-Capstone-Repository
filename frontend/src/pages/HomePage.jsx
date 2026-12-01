@@ -18,6 +18,7 @@ export default function HomePage() {
   return <div className="catalog-home">
     <section className="catalog-intro" aria-labelledby="catalog-title">
       <div className="catalog-intro-copy">
+        <p className="catalog-eyebrow">Artifact catalog</p>
         <h1 id="catalog-title">Handheld Words</h1>
         <p>Search inscribed artifacts by object, inscription, or translation.</p>
         <form role="search" onSubmit={searchCatalog} className="home-search">
@@ -27,6 +28,7 @@ export default function HomePage() {
         </form>
         <div className="catalog-shortcuts">
           <Link to="/search"><SlidersHorizontal size={16} aria-hidden="true" />Catalog filters</Link>
+          <Link to="/explore?role=findspot" className="catalog-map-link"><Map size={16} aria-hidden="true" />Findspot map</Link>
         </div>
       </div>
       <figure className="catalog-specimen">
@@ -39,7 +41,7 @@ export default function HomePage() {
     <section aria-labelledby="all-artifacts">
       <div className="catalog-section-title flex-wrap"><h2 id="all-artifacts">All Artifacts</h2>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Link to="/explore?role=findspot" className="catalog-map-link"><Map size={16} aria-hidden="true" />Findspot map</Link>
+
           <CatalogSort params={location.params} update={location.update} />
         </div>
       </div>

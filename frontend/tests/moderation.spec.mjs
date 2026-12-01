@@ -58,6 +58,22 @@ test('pending submissions require a trusted decision, conceal private data and r
     }
     const hidden = await request.get(`${api}/research/records`, { headers: await auth(outsider), params: { ids: id } });
     expect((await hidden.json()).total).toBe(0);
+    const selectCover = await request.patch(`${api}/research/records/${id}/images/${storedImage.id}`, {
+      headers: await auth(author), data: { isPrimary: true },
+    });
+    expect(selectCover.status()).toBe(200);
+    const added = await request.post(`${api}/research/collections`, {
+      headers: await auth(author), data: { title: 'Study photographs', recordIds: [id] },
+    });
+    expect(added.status()).toBe(201);
+    const collection = await added.json();
+    for (const [viewer, visible] of [[author, true], [admin, true], [outsider, false]]) {
+      const read = await request.get(`${api}/research/collections/${collection.id}`, { headers: await auth(viewer) });
+      expect(read.status()).toBe(200);
+      const display = await read.json();
+      expect(display.recordCount).toBe(visible ? 1 : 0);
+      expect(display.coverRecords.map(item => item.id)).toEqual(visible ? [id] : []);
+    }
     const hiddenExport = await request.get(`${api}/research/export`, { headers: await auth(outsider), params: { ids: id, format: 'json' } });
     expect(await hiddenExport.json()).toEqual([]);
     expect((await request.post(`${api}/research/records/${id}/moderate`, { headers: await auth(author), data: { status: 'approved', notes: 'Own contributor approval must fail', expectedRevision: created.revision } })).status()).toBe(403);
@@ -93,7 +109,7 @@ test('pending submissions require a trusted decision, conceal private data and r
     const stale = await request.post(`${api}/research/records/${id}/moderate`, { headers: await auth(reviewer), data: { status: 'approved', notes: 'Stale revision must not publish', expectedRevision: current.revision - 1 } });
     expect(stale.status()).toBe(409);
     // Use the rendered queue to make the real editorial decision.
-    await submission.getByRole('combobox', { name: 'Editorial decision', exact: true }).selectOption('approved');
+    await submission.getByRole('radio', { name: 'Approve submission', exact: true }).check();
     await submission.getByRole('textbox', { name: /Decision notes/ }).fill('Source identity and original inscription inspected; reading uncertainty remains documented separately.');
     await submission.getByRole('checkbox').check();
     await reviewer.page.screenshot({ path: path.join(os.tmpdir(), 'artifact-moderation-queue.png'), fullPage: true });

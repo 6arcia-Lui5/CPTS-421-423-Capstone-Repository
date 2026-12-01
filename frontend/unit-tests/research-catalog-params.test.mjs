@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCatalogParams, validateDateRange, updateCatalogParams, formatYear } from '../src/components/research/catalogParams.js';
+import { parseCatalogParams, validateDateRange, updateCatalogParams, formatYear, catalogDate } from '../src/components/research/catalogParams.js';
 
 test('catalog URLs retain text, structured facets, signed years and pagination on reload', () => {
   const params = parseCatalogParams('q=Greek+translation&museum=Met&language=Greek&script=Attic&objectTypeId=type-1&reviewStatus=uncertain&sourceProvider=met&dateFrom=-500&dateTo=200&page=3&pageSize=48&sort=title');
@@ -52,4 +52,13 @@ test('display years preserve missing dates and distinguish BCE and CE', () => {
   assert.equal(formatYear(-500), '500 BCE');
   assert.equal(formatYear(200), '200 CE');
   assert.equal(formatYear(0), '0 CE');
+});
+
+test('rows retain source dating and distinguish missing and open intervals', () => {
+  assert.equal(catalogDate({ dateCulturePeriod: 'ca. 1300', dateStart: 1290 }), 'ca. 1300');
+  assert.equal(catalogDate({ dateStart: -44, dateEnd: -44 }), '44 BCE');
+  assert.equal(catalogDate({ dateStart: -2, dateEnd: 5 }), '2 BCE – 5 CE');
+  assert.equal(catalogDate({ dateEnd: 0 }), 'By 0 CE');
+  assert.equal(catalogDate({ dateStart: 200 }), 'From 200 CE');
+  assert.equal(catalogDate({}), 'Date unrecorded');
 });

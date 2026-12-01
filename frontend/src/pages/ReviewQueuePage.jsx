@@ -63,7 +63,13 @@ function SubmissionDecision({ record, access, reload, notify }) {
     <Link to={`/record/${record.id}`} className="link text-sm">Inspect full record and photographs</Link>
     {record.moderationNotes ? <p className="text-sm whitespace-pre-wrap break-words"><span className="font-semibold">Previous editorial notes: </span>{record.moderationNotes}</p> : null}
     <form onSubmit={submit} className="border-t border-base-content/20 pt-4 space-y-3">
-      <div className="form-control space-y-1"><label htmlFor={`moderation-decision-${record.id}`}>Editorial decision</label><select id={`moderation-decision-${record.id}`} className="select select-bordered w-full" value={status} disabled={blocked} onChange={event => { setStatus(event.target.value); setConfirmed(false); setValidation(""); }}><option value="">Choose a decision</option><option value="approved" disabled={own && access.role !== "admin"}>Approve submission{own && access.role !== "admin" ? ". Another reviewer required" : ""}</option><option value="changes_requested">Request changes</option></select></div>
+      <fieldset className="decision-choice" disabled={blocked}>
+        <legend>Editorial decision</legend>
+        {[["approved","Approve submission"],["changes_requested","Request changes"]].map(([value,label]) =>
+          <label key={value}><input type="radio" name={`decision-${record.id}`} value={value} checked={status === value}
+            disabled={value === "approved" && own && access.role !== "admin"}
+            onChange={() => { setStatus(value); setConfirmed(false); setValidation(""); }} />{label}</label>)}
+      </fieldset>
       {own ? <p className="text-sm text-base-content/70">{access.role === "admin" ? "Approving your own submission requires a documented reason in the decision notes." : "You cannot approve your own submission. Another reviewer or administrator must approve it."}</p> : null}
       <div className="form-control space-y-1"><label htmlFor={`moderation-notes-${record.id}`}>Decision notes (required)</label><textarea id={`moderation-notes-${record.id}`} aria-describedby={`moderation-notes-help-${record.id}`} className="textarea textarea-bordered w-full" rows={3} maxLength={10000} required value={notes} disabled={blocked} onChange={event => { setNotes(event.target.value); setConfirmed(false); }} /><p id={`moderation-notes-help-${record.id}`} className="text-sm text-base-content/80">{status === 'changes_requested' ? 'Explain the changes needed.' : 'Briefly describe what you checked.'}</p></div>
       <label className="flex items-start gap-2"><input type="checkbox" className="checkbox checkbox-sm" checked={confirmed} disabled={blocked || conflict} onChange={event => setConfirmed(event.target.checked)} /><span className="text-sm">I inspected the full submission and confirm this editorial decision.</span></label>

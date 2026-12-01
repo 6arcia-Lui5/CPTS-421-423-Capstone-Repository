@@ -11,7 +11,7 @@ export default function MuseumTermsPage() {
       <Link className="link text-sm" to="/search">Back to search</Link>
       <h1 className="text-3xl font-bold">Museum terms</h1>
       <p>Search the catalog with related English, French, German and Italian object names.</p>
-      <p className="text-sm text-base-content/70">Sourced from museum records. Not yet reviewed by Holly.</p>
+      <p className="catalog-note"><strong>Curatorial review pending</strong><br />These terms come from museum records and await scholarly review.</p>
     </div>
     {terms.isPending ? <p role="status">Loading museum terms…</p> : terms.isError ?
       <QueryError error={terms.error} retry={() => terms.refetch()} /> : <>

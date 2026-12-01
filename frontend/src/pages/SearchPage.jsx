@@ -9,7 +9,7 @@ export default function SearchPage() {
   const records = useResearchRecords(location.params);
   return <div className="flex flex-col gap-6">
     <div className="flex flex-wrap items-end justify-between gap-2">
-      <div><h1 className="catalog-page-title">Search Records</h1><p className="text-base-content/70 mt-1">Search saved artifacts by description, inscription, or translation.</p></div>
+      <div><h1 className="catalog-page-title">Search the catalog</h1><p className="text-base-content/70 mt-1">Search saved artifacts by description, inscription, or translation.</p></div>
       <Link to={{ pathname: "/explore", search: new URLSearchParams({ role: "findspot", fromSearch: location.searchKey }).toString() }} className="catalog-map-link">
         <Map size={16} aria-hidden="true" />Catalog findspot map
       </Link>

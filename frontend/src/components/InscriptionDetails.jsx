@@ -6,7 +6,7 @@ export default function InscriptionDetails({ entries = [], record }) {
   const note = sourceInscriptionNote(source);
   const sourceXml = safeHttpUrl(source.epidocUrl);
   return <section className="record-reading min-w-0" aria-labelledby="record-inscriptions">
-    <h2 className="record-subtitle" id="record-inscriptions">Inscriptions</h2>
+    <h2 className="record-inscription-heading" id="record-inscriptions">Inscriptions</h2>
     {entries.length === 0 ? <p className="text-base-content/70">No original inscription text has been recorded.</p>
       : entries.map((entry, index) => <section key={entry.id ?? index} className="space-y-2 min-w-0">
         <h3 className="record-reading-label">{entries.length > 1 ? `Inscription ${index + 1}` : 'Original lettering'}</h3>

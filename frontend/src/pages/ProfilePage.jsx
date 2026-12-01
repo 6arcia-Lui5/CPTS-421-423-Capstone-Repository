@@ -3,13 +3,11 @@ import { useAuth } from "@clerk/react";
 import { useDeleteRecord } from "../../hooks/useRecords";
 import { useCatalogLocation, useResearchRecords } from "../../hooks/useResearchCatalog";
 import { CatalogPagination, CatalogSort, QueryError } from "../components/research/CatalogFeedback";
-import RecordMetadata from "../components/research/RecordMetadata";
+import ArtifactRow from "../components/research/ArtifactRow";
 import LoadingSpinner from "../components/LoadingSpinner";
-import ResearchImage from "../components/ResearchImage";
 import {
   PlusIcon,
   PackageIcon,
-  EyeIcon,
   EditIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -35,7 +33,7 @@ const ProfilePage = () => {
         <div>
           <h1 className="text-2xl font-bold">My Records</h1>
           <p className="text-base-content/60 text-sm">
-            Manage your records
+            {query.data ? `${query.data.total} artifacts` : "Manage your records"}
           </p>
         </div>
 
@@ -43,16 +41,6 @@ const ProfilePage = () => {
           <PlusIcon className="size-4" />
           New
         </Link>
-      </div>
-
-      {/* Stats */}
-      <div className="stats bg-base-300 w-full">
-        <div className="stat">
-          <div className="stat-title">Total Records</div>
-          <div className="stat-value text-primary">
-            {query.data?.total ?? "—"}
-          </div>
-        </div>
       </div>
 
       {/* Records */}
@@ -80,81 +68,13 @@ const ProfilePage = () => {
           </div>
         </div>
       ) : (
-        <div className="grid gap-4">
-          {records?.map((record) => (
-            <div
-              key={record.id}
-              className="card card-side bg-base-300"
-            >
-              {/* Image */}
-              <figure className="w-32 shrink-0">
-                <ResearchImage record={record}
-                  className="h-full min-h-32 w-full object-cover" />
-              </figure>
-
-              {/* Record information */}
-              <div className="card-body p-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="card-title text-base">
-                      {record.itemName}
-                    </h2>
-
-                    {record.objectType?.name && (
-                      <span className="badge badge-outline badge-sm mt-1">
-                        {record.objectType.name}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {record.museumDescription && (
-                  <p className="text-sm text-base-content/60 line-clamp-2">
-                    {record.museumDescription}
-                  </p>
-                )}
-
-                <RecordMetadata record={record} />
-
-                {/* Actions */}
-                <div className="card-actions justify-end mt-2">
-                  <button
-                    onClick={() =>
-                      navigate(`/record/${record.id}`)
-                    }
-                    className="btn btn-ghost btn-xs gap-1"
-                  >
-                    <EyeIcon className="size-3" />
-                    View
-                  </button>
-
-                  {userId && record.userId === userId ? <><button
-                    onClick={() =>
-                      navigate(`/edit/${record.id}`)
-                    }
-                    className="btn btn-ghost btn-xs gap-1"
-                  >
-                    <EditIcon className="size-3" />
-                    Edit
-                  </button>
-
-                  <button
-                    onClick={() => handleDelete(record.id)}
-                    className="btn btn-ghost btn-xs text-error gap-1"
-                    disabled={deleteRecord.isPending}
-                  >
-                    {deleteRecord.isPending ? (
-                      <span className="loading loading-spinner loading-xs" />
-                    ) : (
-                      <Trash2Icon className="size-3" />
-                    )}
-                    Delete
-                  </button>
-                  </> : null}
-                </div>
-              </div>
-            </div>
-          ))}
+        <div className="artifact-index">
+          {records.map(record => <ArtifactRow key={record.id} record={record} showStatus actions={userId && record.userId === userId && <>
+            <button className="btn btn-outline btn-sm" onClick={() => navigate(`/edit/${record.id}`)}><EditIcon size={15} />Edit</button>
+            <details className="record-menu"><summary className="btn btn-sm btn-ghost">More</summary>
+              <button className="btn btn-sm text-error" disabled={deleteRecord.isPending} onClick={() => handleDelete(record.id)}><Trash2Icon size={15} />Delete</button>
+            </details>
+          </>} />)}
         </div>
       )}
       {!location.dateError && !query.isError ? <CatalogPagination data={query.data} params={location.params} update={location.update} /> : null}

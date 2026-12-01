@@ -6,6 +6,7 @@ import { addDiscoveries, decideDiscovery, getDiscoveries } from '../../lib/disco
 import { ingestError, museumNames, objectIdHint, parseObjectIds, previewImport, safeHttpUrl } from '../../lib/ingestApi';
 import useUserSync from '../../hooks/useUserSync';
 import MuseumDiscovery from '../components/MuseumDiscovery';
+import ResearchImage from "../components/ResearchImage";
 import ImportDestination from '../components/ImportDestination';
 
 const labels = { pending: 'Not reviewed', kept: 'Kept', dismissed: 'Dismissed' };
@@ -61,6 +62,36 @@ export default function DiscoveriesPage() {
   return <div className="max-w-5xl mx-auto space-y-6">
     <div><h1 className="text-3xl font-bold">Museum discoveries</h1><p className="mt-2 text-base-content/80">Keep useful objects, dismiss others, and undo your last decision.</p></div>
     {account.isError ? <p role="alert" className="text-error">{ingestError(account.error)} <button className="link" onClick={() => account.refetch()}>Reconnect account</button></p> : account.isPending ? <p role="status">Connecting your account…</p> : null}
+    <div className="discovery-workspace"><section className="discovery-saved space-y-4"><h2 className="section-heading">Saved discoveries</h2>
+    <div className="flex flex-wrap gap-3 items-end justify-between">
+      <div className="form-control space-y-1"><label htmlFor="discovery-status">Show objects</label><select id="discovery-status" className="select select-bordered" value={status} onChange={event => filter(event.target.value)}>{filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
+      <button className="btn btn-sm btn-outline" disabled={list.isFetching || busy} onClick={() => { decision.reset(); preview.reset(); setLast(null); setMessage(''); list.refetch(); }}>Refresh list</button>
+    </div>
+    {message ? <div role="status" className="flex flex-wrap items-center gap-3"><p>{message}</p>{last?.previousDecision ? <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => change(last, null, true)}>Undo last decision</button> : null}</div> : null}
+    {decision.error || preview.error ? <p role="alert" className="text-error">{ingestError(decision.error || preview.error)} Use Refresh list to load saved decisions.</p> : null}
+    {list.isPending ? <p role="status">Loading discoveries…</p> : list.error ? <p role="alert" className="text-error">{ingestError(list.error)}</p> : <>
+      <p className="text-sm text-base-content/80">{list.data.total} {status === 'all' ? 'saved' : filters.find(([key]) => key === status)[1].toLowerCase()} objects · {list.data.counts.total} of {list.data.limit.toLocaleString()} saved</p>
+      {list.data.items.length ? <ul className="divide-y divide-base-content/20">{list.data.items.map(item => <li key={item.id} className="discovery-item">
+        {item.catalogRecord && (item.catalogRecord.primaryImage || item.catalogRecord.imageSourceUrl) &&
+          <div className="row-photo"><ResearchImage record={item.catalogRecord} className="row-image" /></div>}
+        <div className="space-y-2 min-w-0">
+        <div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-semibold break-words min-w-0">{item.title}</h2><span className="badge badge-outline shrink-0">{labels[item.decision]}</span></div>
+        <p className="row-facts"><strong>{item.dateLabel || "Date unrecorded"}</strong>{item.material && ` · ${item.material}`}</p>
+        <p className="row-institution">{museumNames[item.sourceProvider]} · {item.museumNumber || item.sourceObjectId}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-primary btn-sm" disabled={busy || item.decision === 'kept'} onClick={() => change(item, 'kept')}>Keep</button>
+          <button className="btn btn-outline btn-sm" disabled={busy || item.decision === 'dismissed'} onClick={() => change(item, 'dismissed')}>Dismiss</button>
+          {item.previousDecision ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => change(item, null, true)}>Undo last decision</button> : null}
+          {safeHttpUrl(item.sourceUrl) ? <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="link text-sm">View museum record</a> : null}
+        </div>
+        <details><summary className="cursor-pointer text-sm">Source details{item.decision === 'kept' ? ' and import' : ''}</summary>
+          <dl className="grid sm:grid-cols-2 gap-3 mt-3 text-sm">{[['Object type', item.objectType], ['Date', item.dateLabel], ['Material', item.material], ['Reuse terms', item.license], ['Source retrieved', new Date(item.retrievedAt).toLocaleString()]].map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="break-words">{value || 'Not supplied'}</dd></div>)}</dl>
+          {item.decision === 'kept' ? <div className="mt-3 space-y-2"><button className="btn btn-sm btn-outline" disabled={busy} onClick={() => preview.mutate(item)}>Preview catalog import</button><p className="text-sm">Review fresh source facts before importing. Undo changes your research decision; catalog records stay saved.</p></div> : null}
+        </details>
+        </div></li>)}</ul> : <p>{list.data.total ? 'No objects on this page. Return to the previous page.' : status === 'dismissed' ? 'No dismissed objects.' : 'No objects here yet. Add museum objects above or choose another list.'}</p>}
+      {list.data.totalPages > 1 || page > 1 ? <div className="flex flex-wrap items-center gap-3"><button className="btn btn-sm btn-outline" disabled={page <= 1 || list.isFetching} onClick={() => filter(status, page - 1)}>Previous</button><span>Page {page}{page <= list.data.totalPages ? ` of ${list.data.totalPages}` : ' · no objects'}</span><button className="btn btn-sm btn-outline" disabled={page >= list.data.totalPages || list.isFetching} onClick={() => filter(status, page + 1)}>Next</button></div> : null}
+    </>}
+    </section><aside className="discovery-lookup space-y-4">
     <ImportDestination value={collectionId} onChange={setCollectionId} disabled={busy} />
     <MuseumDiscovery onPreview={async (sourceProvider, objectIds) => {
       const job = await previewImport({ sourceProvider, objectIds, collectionId });
@@ -79,29 +110,6 @@ export default function DiscoveriesPage() {
         {add.data?.errors.length ? <ul className="list-disc pl-5 text-sm">{add.data.errors.map(error => <li key={error.objectId}>Object {error.objectId}: {error.message}</li>)}</ul> : null}
       </form>
     </details>
-    <div className="flex flex-wrap gap-3 items-end justify-between">
-      <div className="form-control space-y-1"><label htmlFor="discovery-status">Show objects</label><select id="discovery-status" className="select select-bordered" value={status} onChange={event => filter(event.target.value)}>{filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
-      <button className="btn btn-sm btn-outline" disabled={list.isFetching || busy} onClick={() => { decision.reset(); preview.reset(); setLast(null); setMessage(''); list.refetch(); }}>Refresh list</button>
-    </div>
-    {message ? <div role="status" className="flex flex-wrap items-center gap-3"><p>{message}</p>{last?.previousDecision ? <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => change(last, null, true)}>Undo last decision</button> : null}</div> : null}
-    {decision.error || preview.error ? <p role="alert" className="text-error">{ingestError(decision.error || preview.error)} Use Refresh list to load saved decisions.</p> : null}
-    {list.isPending ? <p role="status">Loading discoveries…</p> : list.error ? <p role="alert" className="text-error">{ingestError(list.error)}</p> : <>
-      <p className="text-sm text-base-content/80">{list.data.total} {status === 'all' ? 'saved' : filters.find(([key]) => key === status)[1].toLowerCase()} objects · {list.data.counts.total} of {list.data.limit.toLocaleString()} saved</p>
-      {list.data.items.length ? <ul className="divide-y divide-base-content/20">{list.data.items.map(item => <li key={item.id} className="py-5 space-y-3">
-        <div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-semibold break-words min-w-0">{item.title}</h2><span className="badge badge-outline shrink-0">{labels[item.decision]}</span></div>
-        <p>{museumNames[item.sourceProvider]} · {item.museumNumber || item.sourceObjectId}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="btn btn-primary btn-sm" disabled={busy || item.decision === 'kept'} onClick={() => change(item, 'kept')}>Keep</button>
-          <button className="btn btn-outline btn-sm" disabled={busy || item.decision === 'dismissed'} onClick={() => change(item, 'dismissed')}>Dismiss</button>
-          {item.previousDecision ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => change(item, null, true)}>Undo last decision</button> : null}
-          {safeHttpUrl(item.sourceUrl) ? <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="link text-sm">View museum record</a> : null}
-        </div>
-        <details><summary className="cursor-pointer text-sm">Source details{item.decision === 'kept' ? ' and import' : ''}</summary>
-          <dl className="grid sm:grid-cols-2 gap-3 mt-3 text-sm">{[['Object type', item.objectType], ['Date', item.dateLabel], ['Material', item.material], ['Reuse terms', item.license], ['Source retrieved', new Date(item.retrievedAt).toLocaleString()]].map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="break-words">{value || 'Not supplied'}</dd></div>)}</dl>
-          {item.decision === 'kept' ? <div className="mt-3 space-y-2"><button className="btn btn-sm btn-outline" disabled={busy} onClick={() => preview.mutate(item)}>Preview catalog import</button><p className="text-sm">Review fresh source facts before importing. Undo changes your research decision; catalog records stay saved.</p></div> : null}
-        </details>
-      </li>)}</ul> : <p>{list.data.total ? 'No objects on this page. Return to the previous page.' : status === 'dismissed' ? 'No dismissed objects.' : 'No objects here yet. Add museum objects above or choose another list.'}</p>}
-      {list.data.totalPages > 1 || page > 1 ? <div className="flex flex-wrap items-center gap-3"><button className="btn btn-sm btn-outline" disabled={page <= 1 || list.isFetching} onClick={() => filter(status, page - 1)}>Previous</button><span>Page {page}{page <= list.data.totalPages ? ` of ${list.data.totalPages}` : ' · no objects'}</span><button className="btn btn-sm btn-outline" disabled={page >= list.data.totalPages || list.isFetching} onClick={() => filter(status, page + 1)}>Next</button></div> : null}
-    </>}
+    </aside></div>
   </div>;
 }

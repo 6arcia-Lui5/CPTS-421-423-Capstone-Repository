@@ -93,7 +93,9 @@ test('XLSX expansion bombs are rejected before decompression', () => {
     assert.throws(() => spreadsheetRows(fake, 'a.xlsx'), /expansion/);
 });
 test('museum normalization uses factual provenance and signed dates, never descriptions/translations as original text', () => {
-    const met = normalizeMuseum('met', '1', { objectID: 1, title: 'Coin', objectDate: '44 BCE', objectBeginDate: -44, objectEndDate: -44, isPublicDomain: false, description: 'A legend', primaryImageSmall: 'https://images.metmuseum.org/a.jpg' });
+    const met = normalizeMuseum('met', '1', { objectID: 1, title: 'Coin', culture: 'Roman', objectDate: '44 BCE', objectBeginDate: -44, objectEndDate: -44, isPublicDomain: false, description: 'A legend', primaryImageSmall: 'https://images.metmuseum.org/a.jpg' });
+    assert.deepEqual(met.source.culture, ['Roman']);
+    assert.equal(met.data.productionPlace ?? null, null);
     assert.equal(met.data.dateStart, -44);
     assert.equal(met.data.materials, null);
     assert.equal(met.data.objectTypeId, null);

@@ -25,9 +25,9 @@ export default function EditRecordPage() {
     <p>You can view this record. Ask its creator or an administrator to make changes.</p>
     <Link className="btn btn-primary" to={`/record/${id}`}>View artifact</Link>
   </div>;
-  return <div className="max-w-3xl mx-auto space-y-5">
+  return <div className="max-w-6xl mx-auto space-y-5">
     <Link to={`/record/${id}`} className="link">Back to artifact</Link>
-    <section className="card bg-base-200"><div className="card-body p-5 sm:p-8">
+    <section className="editor-page"><div className="space-y-4">
       <h1 className="text-2xl font-semibold mb-4">Edit artifact</h1>
       <ArtifactForm key={record.data.id} record={record.data} submitLabel="Save changes" cancelTo={`/record/${id}`}
         pending={save.isPending} error={save.error} onSubmit={async values => {

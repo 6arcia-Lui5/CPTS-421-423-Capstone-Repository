@@ -1,6 +1,8 @@
 import type { Router } from "express";
 import type { Pool } from "pg";
 import { ApiError, uuid } from "./validation";
+import { visibilitySql } from "./access";
+import { thumbnailRecordFields } from "./imageDto";
 import { transaction } from "./database";
 import { museumRows } from "./sources";
 import { canonicalObjectId, isProvider } from "./collectionSources";
@@ -50,7 +52,16 @@ export function registerDiscoveries(router: Router, pool: Pool) {
                 SELECT ${selection} FROM research_discoveries WHERE user_id=$1
             ), eligible AS (
                 SELECT * FROM owned WHERE $2='all' OR ($2='active' AND decision<>'dismissed') OR decision=$2
-            ) SELECT coalesce((SELECT json_agg(p) FROM (SELECT * FROM eligible ORDER BY "updatedAt" DESC,id LIMIT $3 OFFSET $4) p),'[]') AS items,
+            ), page_rows AS (
+                SELECT * FROM eligible ORDER BY "updatedAt" DESC,id LIMIT $3 OFFSET $4
+            ) SELECT coalesce((SELECT json_agg(p ORDER BY p."updatedAt" DESC,p.id) FROM (
+                SELECT d.*, (SELECT row_to_json(photo) FROM (
+                    SELECT ${thumbnailRecordFields} FROM records r
+                    WHERE r.source_provider=d."sourceProvider" AND r.source_object_id=d."sourceObjectId"
+                        AND ${visibilitySql('r', '$1')}
+                    ORDER BY r.id LIMIT 1
+                ) photo) AS "catalogRecord" FROM page_rows d
+            ) p),'[]') AS items,
                 (SELECT count(*)::int FROM eligible) AS total,
                 (SELECT row_to_json(t) FROM (SELECT count(*)::int AS total,
                 count(*) FILTER(WHERE decision='pending')::int AS pending,

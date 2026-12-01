@@ -1,3 +1,4 @@
+import { thumbnailRecordFields } from "./imageDto";
 import { prepareExport } from "./export";
 import { Router } from "express";
 import type { Pool, PoolClient } from "pg";
@@ -85,7 +86,20 @@ export function createResearchRouter(pool: Pool, imageStorage?: Storage) {
         }
     });
     // Bound visibility values are supplied through a one-row CTE, shared by list/detail/count queries.
-    const collectionSelect = () => `WITH viewer AS (SELECT $1::text AS id) SELECT c.*,c.user_id AS "userId",c.time_period AS "timePeriod",c.image_url AS "imageUrl",(SELECT count(*)::integer FROM research_memberships m JOIN records r ON r.id=m.record_id WHERE m.collection_id=c.id AND ${visibilitySql('r', '(SELECT id FROM viewer)')}) AS "recordCount" FROM collections c`;
+    const collectionSelect = () => {
+        const memberScope = `FROM research_memberships m JOIN records r ON r.id=m.record_id
+        WHERE m.collection_id=c.id AND ${visibilitySql('r', '(SELECT id FROM viewer)')}`;
+        return `WITH viewer AS (SELECT $1::text AS id)
+        SELECT c.*,c.user_id AS "userId",c.time_period AS "timePeriod",c.image_url AS "imageUrl",
+        (SELECT count(*)::integer ${memberScope}) AS "recordCount",
+        COALESCE((SELECT json_agg(cover) FROM (
+            SELECT ${thumbnailRecordFields}
+            ${memberScope}
+            AND (NULLIF(r.image_source_url, '') IS NOT NULL OR EXISTS
+                (SELECT 1 FROM research_images i WHERE i.record_id=r.id AND i.is_primary))
+            ORDER BY r.created_at DESC,r.id LIMIT 2
+        ) cover),'[]') AS "coverRecords" FROM collections c`;
+    };
     router.get("/collections", async (req, res) => {
         const ownerFilter = req.query.mine === "1" ? " WHERE c.user_id=(SELECT id FROM viewer)" : "";
         res.json({ items: (await pool.query(collectionSelect() + ownerFilter + " ORDER BY c.\"createdAt\" DESC,c.id LIMIT 200", [catalogAccess().userId])).rows });

@@ -140,10 +140,10 @@ test("search, record details and object types work with an approved account", as
   const search = await searchPromise;
   expect(search.status()).toBe(200);
   expect((await search.json()).items.some(result => result.id === record.id)).toBe(true);
-  const result = page.locator(".card").filter({
+  const result = page.locator(".artifact-row").filter({
     has: page.getByRole("heading", { name: record.itemName, exact: true }),
   }).first();
-  await result.getByRole("link", { name: "View", exact: true }).click();
+  await result.getByRole("link", { name: record.itemName, exact: true }).click();
   await expect(page.getByRole("heading", { name: record.itemName, exact: true })).toBeVisible();
   await expect(page.locator("dd").filter({ hasText: record.museumName }).first()).toBeVisible();
 
@@ -154,7 +154,7 @@ test("search, record details and object types work with an approved account", as
   const types = await typesPromise;
   expect(types.status()).toBe(200);
   expect(Array.isArray(await types.json())).toBe(true);
-  await expect(page.getByRole("heading", { name: "Manually enter a new record" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New artifact" })).toBeVisible();
   await expect(page.locator('input[type="file"]')).toBeVisible();
 });
 
@@ -180,6 +180,7 @@ test("the create form keeps image entry available and preserves input after a sa
   const typesPromise = page.waitForResponse(response => response.url() === apiUrl + "/object-types");
   await login(page, accounts[0]);
   const types = await (await typesPromise).json();
+  await page.getByRole("button", { name: "Show all sections", exact: true }).click();
   const field = label => page.locator(".form-control").filter({
     has: page.locator("label").filter({ hasText: label }),
   }).locator("input, textarea, select").first();
@@ -218,7 +219,7 @@ for (const account of accounts) {
     await expect(page.getByRole("heading", { name: "My Records" })).toBeVisible();
     await page.getByRole("button", { name: "Add artifacts", exact: true }).click();
     await page.getByRole("link", { name: "New record", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Manually enter a new record" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New artifact" })).toBeVisible();
     await page.locator(".cl-userButtonTrigger").click();
     await page.getByText("Sign out", { exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
@@ -258,9 +259,10 @@ test("create, edit, reload and review multiple inscriptions against the real iso
   const examples = JSON.parse(fs.readFileSync(new URL("../../ml/demo/examples.json", import.meta.url), "utf8"));
   await page.goto("/create");
   await login(page, accounts[0]);
-  await expect(page.getByRole("heading", { name: "Manually enter a new record" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New artifact" })).toBeVisible();
   const token = await page.evaluate(() => window.Clerk.session.getToken());
   const headers = { Authorization: `Bearer ${token}` };
+  await page.getByRole("button", { name: "Show all sections", exact: true }).click();
   // This guard must succeed before any artifact writes. Fixture IDs exist only
   // in the disposable schema created by the runner, never in public tables.
   const guard = await request.get(apiUrl + `/records/${fixture.ownId}`, { headers });
@@ -309,6 +311,7 @@ test("create, edit, reload and review multiple inscriptions against the real iso
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("link", { name: "Edit", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Edit artifact", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show all sections", exact: true }).click();
   await expect(page.getByLabel(/Original inscription text/).first()).toHaveValue(examples[0].text);
   await page.getByLabel("Item Name").fill("Corrected workflow artifact");
   await page.getByLabel(/Translation \(English\)/).first().fill("Revised demo translation");

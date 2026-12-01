@@ -1,11 +1,10 @@
 import { ArrowUpRight } from "lucide-react";
 import RecordLink from "./RecordLink";
 import ResearchImage from "./ResearchImage";
-import { formatYear } from "./research/catalogParams";
+import { catalogDate } from "./research/catalogParams";
 
 export default function RecordCard({ record }) {
-  const years = [...new Set([record.dateStart, record.dateEnd].map(formatYear).filter(Boolean))].join(" – ");
-  const date = record.dateCulturePeriod || years;
+  const date = catalogDate(record);
   const excerpt = record.inscriptions?.find(entry => entry.content?.trim())?.content;
   const attribution = record.sourceProvenance?.attribution?.display;
   const facts = [record.materials, record.productionPlace].filter(Boolean).join(" · ");

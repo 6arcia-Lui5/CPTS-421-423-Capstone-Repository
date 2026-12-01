@@ -1,3 +1,4 @@
+import { Landmark, FileSpreadsheet, Hash } from "lucide-react";
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -306,11 +307,17 @@ export default function ImportPage() {
     {jobId && preview.data && <ImportPreview key={preview.data.id} job={preview.data} reload={preview.refetch} editMapping={() => showOptions('file')} hasOriginalFile={!!file && jobId === fileJobId} />}
     <div hidden={!!jobId}>
     <p className="max-w-prose text-base-content/75">Preview source records here. Confirm an import to add the selected artifacts to your catalog.</p>
-    <div role="group" aria-label="Import method" className="my-5 flex flex-wrap gap-2">
-      {[['museum', 'Find in a museum'], ['file', 'Upload a spreadsheet'], ['ids', 'Use known object IDs']].map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={method === id} disabled={!!busy} onClick={() => setMethod(id)} className={`btn btn-sm ${method === id ? 'btn-neutral' : 'btn-outline'}`}>{label}</button>)}
+    <div role="group" aria-label="Import method" className="import-methods">
+      {[
+        ['museum','Find in a museum','Search a collection by keyword.',<Landmark key="icon" size={21} />],
+        ['file','Upload a spreadsheet','Map the columns in your file.',<FileSpreadsheet key="icon" size={21} />],
+        ['ids','Use known object IDs','Look up specific museum records.',<Hash key="icon" size={21} />],
+      ].map(([id,label,description,icon]) => <button key={id} type="button" aria-label={label} aria-pressed={method === id}
+        disabled={!!busy} onClick={() => setMethod(id)}>{icon}<strong>{label}</strong><span>{description}</span></button>)}
     </div>
-    <div className="mb-4"><ImportDestination value={collectionId} disabled={!!busy} onChange={id => setParams(id ? { collection: id } : {})} /></div>
+    <div className="import-workspace">
+    <aside className="import-destination"><ImportDestination value={collectionId} disabled={!!busy} onChange={id => setParams(id ? { collection: id } : {})} /></aside>
+    <div className="import-entry">
     <div hidden={method !== 'museum'}>
     <MuseumDiscovery title="Find in a museum" onPreview={previewDiscovered} previewBusy={!!busy} />
     </div>
@@ -334,6 +341,6 @@ export default function ImportPage() {
         <div className="flex flex-wrap gap-2"><button className="btn btn-primary" disabled={!!busy}>{busy === 'ids' ? 'Preparing preview...' : 'Preview IDs'}</button>{busy === 'ids' && cancel}</div>
         {idError && <p role="alert" className="alert alert-error">{idError}</p>}
     </div></form></div>
-    </div>
+    </div></div></div>
   </div>;
 }

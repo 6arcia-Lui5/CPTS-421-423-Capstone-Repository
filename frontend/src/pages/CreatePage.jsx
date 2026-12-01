@@ -9,11 +9,11 @@ export default function CreatePage() {
   const upload = useImportRecords();
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState("");
-  return <div className="max-w-3xl mx-auto space-y-8">
+  return <div className="max-w-6xl mx-auto space-y-8">
     <Link to="/" className="link">Back to artifacts</Link>
-    <section className="card bg-base-200">
-      <div className="card-body p-5 sm:p-8">
-        <h1 className="text-2xl font-semibold mb-4">Manually enter a new record</h1>
+    <section className="editor-page">
+      <div className="space-y-4">
+        <h1 className="text-2xl font-semibold mb-4">New artifact</h1>
         <ArtifactForm pending={create.isPending} error={create.error} onSubmit={async values => {
           const saved = await create.mutateAsync(values);
           navigate(`/record/${saved.id}`);
@@ -21,7 +21,7 @@ export default function CreatePage() {
       </div>
     </section>
     <section className="card border border-base-300">
-      <div className="card-body p-5 sm:p-8">
+      <div className="space-y-4">
         <h2 className="text-xl font-semibold">Upload multiple records from spreadsheet</h2>
         <p className="text-sm">For a preview, literal inscription mappings, missing source facts and duplicate checks, use <Link to="/import" className="link">the staged import workflow</Link>.</p>
         <p className="text-sm text-base-content/70">Excel or CSV files, up to 4 MB. Spreadsheet import currently saves artifact metadata; add transcription text through the editor.</p>

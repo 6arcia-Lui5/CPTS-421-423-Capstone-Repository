@@ -11,6 +11,7 @@ import ArtifactImages from '../components/ArtifactImages'
 import RecordCuration from '../components/RecordCuration'
 import { useResearchAccess } from '../../hooks/useResearchAccess'
 import { safeHttpUrl, sourceInscriptionNote } from '../../lib/ingestApi'
+import { catalogDate } from '../components/research/catalogParams'
 import './record.css'
 
 
@@ -56,6 +57,7 @@ function RecordPage() {
   const attribution = record.sourceProvider === 'chicago' ? source.attribution : null;
   const artistIds = Array.isArray(attribution?.ids) ? [...new Set(attribution.ids.filter(id => Number.isSafeInteger(id) && id > 0))] : [];
   const objectFacts = [
+    ['Museum', record.museumName], ['Accession number', record.museumNumber],
     ['Object type', record.objectType?.name], ['Materials', record.materials],
     ['Dimensions', record.dimensions], ['Findspot', record.findspot],
   ].filter(([, value]) => value);
@@ -72,6 +74,7 @@ function RecordPage() {
           <Link to={`/edit/${record.id}`} className='btn btn-ghost btn-sm gap-1'>
             <EditIcon className='size-4' /> Edit
           </Link>
+          <details className="record-menu"><summary className="btn btn-sm btn-outline">More</summary>
           <button
             onClick={() => handleDelete(record.id)}
             className='btn btn-error btn-sm gap-1'
@@ -83,19 +86,20 @@ function RecordPage() {
                 <Trash2Icon className='size-4'/>
               )}
               Delete
-            </button>
+            </button></details>
         </div>
       )}
     </div>
 
     <header className="record-identity">
       <h1>{record.itemName}</h1>
-      <p>{[record.museumName, record.museumNumber || record.sourceObjectId, record.dateCulturePeriod].filter(Boolean).join(' · ')}</p>
+      <p>{[catalogDate(record), record.materials || record.objectType?.name].filter(Boolean).join(' · ')}</p>
     </header>
     <div className="record-study">
       <ArtifactImages key={record.id} record={record} isOwner={isOwner} />
+      <div className="record-study-notes">
       {hasReading && <InscriptionDetails record={record} entries={record.inscriptions ?? []} />}
-      <div className={hasReading ? 'record-description record-description-wide' : 'record-description'}>
+      <div className="record-description">
           <h2 className="record-subtitle">Object details</h2>
           {record.museumDescription && <p className='whitespace-pre-wrap break-words leading-relaxed'>{record.museumDescription}</p>}
           {objectFacts.length > 0 && <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -111,17 +115,14 @@ function RecordPage() {
           </div>}
 
           <p className="text-sm text-base-content/70">Added {new Date(record.createdAt).toLocaleDateString()}{record.user?.name && ` by ${record.user.name}`}</p>
-      </div>
+      </div></div>
     </div>
-    <RecordCuration key={record.id} record={record} isOwner={isOwner} canReadHistory={Boolean(access.data?.canReview)} />
-    <MlReview key={`${record.id}-${record.updatedAt}`} record={record} />
-
-    {/* Relevant Details */}
-    <div className='card bg-base-300'>
-      <div className='card-body'>
-        <h2 className='card-title text-2xl font-bold'>Overview</h2>
-        <div className='divider my-2'></div>
-          <dl className='grid gap-3'>
+    <nav className="record-jumps" aria-label="Record sections">
+      <a href="#object-overview">Catalog fields</a><a href="#review-history">Review and source history</a><a href="#model-suggestions">Date and place suggestions</a>
+    </nav>
+    <details id='object-overview' className='record-overview'>
+      <summary className='section-heading cursor-pointer'>All catalog fields</summary>
+          <dl className='overview-fields'>
             {recordFields.filter(field => !field.condition || record[field.condition.field] === field.condition.value).map(({ key, label, type }) => {
               const value = type === 'object-type' ? record.objectType?.name : record[key];
               if (value === null || value === undefined || value === '') return null;
@@ -133,8 +134,10 @@ function RecordPage() {
             {(record.dateStart != null || record.dateEnd != null) && <div><dt className='font-semibold'>Searchable date interval</dt><dd>{record.dateStart ?? 'Unknown'} to {record.dateEnd ?? 'Unknown'} (negative years are BCE)</dd></div>}
             <div><dt className='font-semibold'>Collections</dt><dd><Link to="/collections" className="link">Browse research collections</Link></dd></div>
           </dl>
-      </div>
-    </div>
+    </details>
+    <RecordCuration key={record.id} record={record} isOwner={isOwner} canReadHistory={Boolean(access.data?.canReview)} />
+    <div id="model-suggestions"><MlReview key={`${record.id}-${record.updatedAt}`} record={record} /></div>
+
   </div>
   );
 }

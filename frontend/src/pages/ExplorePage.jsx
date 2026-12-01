@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import api from "../../lib/axios";
 import RecordLink from "../components/RecordLink";
 import { QueryError } from "../components/research/CatalogFeedback";
-import { formatYear, validateDateRange } from "../components/research/catalogParams";
+import { catalogDate, validateDateRange } from "../components/research/catalogParams";
 import RegionMap from "../components/explore/RegionMap";
 import countries from "../components/explore/countries.json";
 import "./explore.css";
@@ -22,7 +22,6 @@ function ExploreFilters({ params, apply }) {
     if (!message) apply(changes);
   }
   return <form className="atlas-filters" onSubmit={submit}>
-    <label>Location type<select name="role" className="select select-bordered" defaultValue={params.role || "production"}><option value="production">Production / stated origin</option><option value="findspot">Findspot</option></select></label>
     <label>Place name<input name="place" maxLength={200} className="input input-bordered" placeholder="Any place" defaultValue={params.place} /></label>
     <label>From year<input name="dateFrom" className="input input-bordered" placeholder="-500" defaultValue={params.dateFrom} /></label>
     <label>To year<input name="dateTo" className="input input-bordered" placeholder="200" defaultValue={params.dateTo} /></label>
@@ -30,14 +29,6 @@ function ExploreFilters({ params, apply }) {
     <p className="atlas-help">Use a minus sign for BCE. A year range includes artifacts whose recorded dates overlap it.</p>
     {error && <p className="text-error atlas-help" role="alert">{error}</p>}
   </form>;
-}
-
-function dateLabel(item) {
-  if (item.dateLabel) return item.dateLabel;
-  if (item.dateStart == null && item.dateEnd == null) return "Date unrecorded";
-  if (item.dateStart == null) return `By ${formatYear(item.dateEnd)}`;
-  if (item.dateEnd == null) return `From ${formatYear(item.dateStart)}`;
-  return item.dateStart === item.dateEnd ? formatYear(item.dateStart) : `${formatYear(item.dateStart)} – ${formatYear(item.dateEnd)}`;
 }
 
 export default function ExplorePage() {
@@ -70,14 +61,20 @@ export default function ExplorePage() {
       <Link to={catalogLink} className="link text-sm inline-block mb-2">{catalogSearch === null ? "Back to catalog" : "Back to search results"}</Link>
       <h1>Catalog map</h1><p>Explore reported origins and findspots across the full catalog.</p>
     </header>
-    <ExploreFilters key={search.toString()} params={params} apply={changes => setSearch(changed(changes))} />
+    <div className="map-controls"><div className="map-choice" aria-label="Location type">
+      {[["findspot","Findspot"],["production","Production / stated origin"]].map(([role,label]) =>
+        <button key={role} type="button" aria-pressed={(params.role || "production") === role}
+          onClick={() => setSearch(changed({ role, region: null }))}>{label}</button>)}
+      </div><details className="map-filter-options" open={Boolean(params.place || params.dateFrom || params.dateTo || dateError)}>
+        <summary>Place and date filters</summary><ExploreFilters key={search.toString()} params={params} apply={changes => setSearch(changed(changes))} />
+      </details></div>
     {Object.keys(params).some(key => key !== "role") && <Link className="link text-sm" to={clearLink}>Clear all filters</Link>}
     {dateError ? <p role="alert" className="text-error">{dateError}</p> : query.isError ? <QueryError error={query.error} retry={query.refetch} /> : !data ? <p role="status">Loading places and artifacts…</p> : <>
       <section className="atlas-panel" aria-label="Places">
         <RegionMap counts={data.counts} selected={params.region} regionLink={regionLink} />
         <div className="atlas-places">
-          <h2>Regions</h2>
-          <p>Mapped artifacts · {mapped} of {data.coverage}</p>
+          <h2>{params.role === "findspot" ? "Findspot coverage" : "Origin coverage"}</h2>
+          <p><strong className="coverage-number">{mapped} of {data.coverage}</strong> artifacts mapped</p>
           {!mapped && data.coverage > 0 && <p>These {params.role === "findspot" ? "findspots" : "origins"} have no region match. <Link className="link" to={{ pathname: "/explore", search: changed({ role: params.role === "findspot" ? "production" : "findspot", region: null }).toString() }}>Try {params.role === "findspot" ? "production and origin" : "findspots"}</Link></p>}
           <div className="atlas-region-list">
             {[["", data.coverage], ...regions, ...(data.counts.unmapped ? [["unmapped", data.counts.unmapped]] : [])].map(([key, count]) => <Link key={key} to={regionLink(key)} aria-current={(params.region || "") === key ? "true" : undefined}><span>{key ? regionName(key) : "All regions"}</span><b>{count}</b></Link>)}
@@ -95,7 +92,7 @@ export default function ExplorePage() {
       <section className="atlas-results">
         {params.chicagoArtist && <p className="atlas-active-credit">Museum attribution · {selectedAttribution || `Chicago ID ${params.chicagoArtist}`} · <Link to={{ pathname: "/explore", search: changed({ chicagoArtist: null }).toString() }}>Remove attribution filter</Link></p>}
         <div className="atlas-result-title"><h2>{params.region ? regionName(params.region) : "Matching artifacts"}</h2><span>{data.total} {data.total === 1 ? "artifact" : "artifacts"}</span></div>
-        {data.items.length ? <ul>{data.items.map(item => <li key={item.id}><RecordLink id={item.id}>{item.title}</RecordLink><span>{item.place || "Place unrecorded"} · {dateLabel(item)}{item.museum && ` · ${item.museum}`}</span></li>)}</ul> : <p>No artifacts match this view. <Link to={clearLink} className="link">Show all artifacts</Link></p>}
+        {data.items.length ? <ul>{data.items.map(item => <li key={item.id}><RecordLink id={item.id}>{item.title}</RecordLink><span>{item.place || "Place unrecorded"} · {catalogDate(item)}{item.museum && ` · ${item.museum}`}</span></li>)}</ul> : <p>No artifacts match this view. <Link to={clearLink} className="link">Show all artifacts</Link></p>}
         {(data.totalPages > 1 || data.page > 1) && <nav aria-label="Matching artifact pages"><button className="btn btn-sm" disabled={data.page <= 1} onClick={() => setSearch(changed({ page: String(data.page - 1) }))}>Previous</button><span>Page {data.page} of {Math.max(data.totalPages, 1)}</span><button className="btn btn-sm" disabled={data.page >= data.totalPages} onClick={() => setSearch(changed({ page: String(data.page + 1) }))}>Next</button></nav>}
       </section>
     </>}

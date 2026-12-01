@@ -82,7 +82,7 @@ export function normalizeMuseum(provider: string, id: string, body: any) {
         const geography = { role: val(o.geographyType), city: val(o.city), region: val(o.region),
             country: val(o.country), locale: val(o.locale), excavation: val(o.excavation) };
         const location = [geography.city, geography.region, geography.country].filter(Boolean).join(", ") || null;
-        Object.assign(source, { geography });
+        Object.assign(source, { geography, ...(val(o.culture) ? { culture: [val(o.culture)] } : {}) });
         // "Attributed to" states the attributed place of production. Hedged roles such as "Probably made in" stay in source facts only.
         if (/^(?:(?:made|manufactured|produced|minted) in|attributed to)$/i.test(geography.role ?? "")) data.productionPlace = location;
         const excavated = geography.role?.toLowerCase() === "from" && geography.excavation && geography.locale;

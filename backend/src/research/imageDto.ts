@@ -25,3 +25,7 @@ export const primaryImageSelect = `(SELECT json_build_object(
 ) FROM research_images i LEFT JOIN research_blobs b ON b.id=i.blob_id
 WHERE i.record_id=r.id AND i.is_primary AND (i.blob_id IS NULL OR b.state='ready')
 LIMIT 1) AS "primaryImage"`;
+
+// Minimal record shape used by collection covers and matched discovery thumbnails.
+export const thumbnailRecordFields = `r.id,r.item_name AS "itemName",r.image_source_url AS "imageSourceUrl",
+    r.source_provider AS "sourceProvider",r.source_object_id AS "sourceObjectId",${primaryImageSelect}`;

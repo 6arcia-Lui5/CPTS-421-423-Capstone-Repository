@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ResearchImage from './ResearchImage';
 import SourceComparison from './SourceComparison';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRestoreSelection, getRecordHistory, ingestError, invalidateCatalog, museumNames, restoreRecordRevision, safeHttpUrl, saveRecordReview } from '../../lib/ingestApi';
@@ -38,25 +39,44 @@ export default function RecordCuration({ record, isOwner, canReadHistory = false
   });
   const pending = review.isPending || restore.isPending;
   const canRestore = !!isOwner && Number.isInteger(current.revision) && current.revision >= 1 && history.data?.canRestore !== false;
-  return <section className="card bg-base-300"><div className="card-body space-y-4">
-    <h2 className="card-title">Review and source history</h2>
-    <dl className="grid sm:grid-cols-2 gap-3 text-sm">
-      <div><dt className="font-semibold">Catalog approval</dt><dd>{publicationLabels[current.moderationStatus] || current.moderationStatus || 'Not recorded'}</dd></div>
-      <div><dt className="font-semibold">Moderation saved</dt><dd>{displayDate(current.moderatedAt)}</dd></div>
-      <div className="sm:col-span-2"><dt className="font-semibold">Moderator notes</dt><dd className="whitespace-pre-wrap break-words">{current.moderationNotes || 'Not supplied'}</dd></div>
-    </dl>
-    <p>Scholarly review status: <span className="font-semibold">{current.reviewStatus || 'Not recorded'}</span></p>
-    <p className="text-sm text-base-content/70">Review status is a researcher’s saved assessment. Importing a museum record or running a model does not verify its contents.</p>
-    <dl className="grid sm:grid-cols-2 gap-3 text-sm">
-      <div><dt className="font-semibold">Source provider</dt><dd>{record.sourceProvider || 'Not recorded'}</dd></div>
-      <div><dt className="font-semibold">Source object ID</dt><dd className="break-words">{record.sourceObjectId || 'Not recorded'}</dd></div>
-      <div><dt className="font-semibold">Source retrieved</dt><dd>{displayDate(record.sourceRetrievedAt)}</dd></div>
-      <div><dt className="font-semibold">Source page</dt><dd>{safeHttpUrl(record.sourceUrl) ? <a className="link break-all" href={safeHttpUrl(record.sourceUrl)} target="_blank" rel="noreferrer">View original source</a> : 'Not recorded'}</dd></div>
-      {current.reviewedAt && <div><dt className="font-semibold">Review saved</dt><dd>{displayDate(current.reviewedAt)}</dd></div>}
-    </dl>
-    {current.sourceProvenance && <details><summary className="cursor-pointer text-sm">Original source provenance</summary><pre className="text-xs whitespace-pre-wrap break-words rounded bg-base-100 p-3 mt-2">{snapshotText(current.sourceProvenance)}</pre></details>}
+  const museum = museumNames[record.sourceProvider] || record.museumName || record.sourceProvider;
+  const sourceLink = safeHttpUrl(record.sourceUrl);
+  const hasSource = Boolean(museum || sourceLink || record.sourceObjectId || current.sourceProvenance);
+  return <section id="review-history" className="curation-sheet"><div className="space-y-4">
+    <h2 className="section-heading">Review and source history</h2>
+    <div className="curation-columns">
+      <div>
+        <dl className="review-verdicts">
+          <div><dt>Catalog approval</dt><dd data-status={current.moderationStatus}>{publicationLabels[current.moderationStatus] || current.moderationStatus || 'Not recorded'}</dd></div>
+          <div><dt>Scholarly review</dt><dd className="capitalize">{current.reviewStatus || 'Not recorded'}</dd></div>
+        </dl>
+        {current.moderationNotes && <p className="moderator-note"><strong>Moderator notes</strong><br />{current.moderationNotes}</p>}
+        <details className="review-disclosure"><summary>Review details</summary>
+          <p>Scholarly review is a researcher’s saved assessment.</p>
+          <dl><div><dt>Moderation saved</dt><dd>{displayDate(current.moderatedAt)}</dd></div>
+            {current.reviewedAt && <div><dt>Review saved</dt><dd>{displayDate(current.reviewedAt)}</dd></div>}
+          </dl>
+        </details>
+      </div>
+      {hasSource && <div className="source-card">
+        <div className="source-identity">
+          {(record.primaryImage || record.imageSourceUrl) && <ResearchImage record={record} className="source-thumb" />}
+          <div><span className="source-label">Source record</span><h3>{museum || 'Original source'}</h3>
+            <p>{record.itemName}{record.sourceObjectId && ` · Object ${record.sourceObjectId}`}</p></div>
+        </div>
+        <div className="source-tools">
+          <details className="review-disclosure"><summary>Import details</summary>
+            <dl>{record.sourceProvider && <div><dt>Source provider</dt><dd>{record.sourceProvider}</dd></div>}
+            {record.sourceObjectId && <div><dt>Source object ID</dt><dd>{record.sourceObjectId}</dd></div>}
+            <div><dt>Source retrieved</dt><dd>{displayDate(record.sourceRetrievedAt)}</dd></div></dl>
+            {current.sourceProvenance && <details><summary>Original source provenance</summary><pre>{snapshotText(current.sourceProvenance)}</pre></details>}
+          </details>
+          {sourceLink && <a className="link" href={sourceLink} target="_blank" rel="noreferrer">View source record ↗</a>}
+        </div>
+      </div>}
+    </div>
     {Object.hasOwn(museumNames, record.sourceProvider) && record.sourceObjectId && <SourceComparison key={record.id} record={current} />}
-    {isOwner && <>
+    {isOwner && <details className="review-disclosure"><summary>Edit scholarly review</summary>
       <form className="border-t border-base-content/20 pt-4 space-y-3" onSubmit={event => { event.preventDefault(); review.mutate(); }}>
         <label className="form-control space-y-1"><span>Review status</span><select className="select select-bordered w-full" value={reviewStatus ?? current.reviewStatus ?? 'draft'} disabled={pending} onChange={event => setReviewStatus(event.target.value)}><option value="draft">Draft</option><option value="reviewed">Reviewed</option><option value="uncertain">Uncertain</option></select></label>
         <label className="form-control space-y-1"><span>Review notes</span><textarea className="textarea textarea-bordered w-full" rows={4} maxLength={10000} value={notes ?? current.reviewNotes ?? ''} disabled={pending} onChange={event => setNotes(event.target.value)} /></label>
@@ -64,7 +84,7 @@ export default function RecordCuration({ record, isOwner, canReadHistory = false
       </form>
       {review.error && <p role="alert" className="alert alert-error">{ingestError(review.error)} Your notes have been kept.</p>}
       {review.isSuccess && !review.isPending && <p role="status">Review saved.</p>}
-    </>}
+    </details>}
     {hasHistoryAccess && (
       <div className="border-t border-base-content/20 pt-4 space-y-3">
         <button className="btn btn-outline btn-sm" aria-expanded={expanded} aria-controls={`history-${record.id}`} onClick={() => setExpanded(value => !value)}>{expanded ? 'Hide revision history' : 'Show revision history'}</button>

@@ -187,6 +187,7 @@ test('import preview creates no artifacts, then imports a draft with literal ori
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/record/${items[0].id}$`));
   await page.getByLabel('Review notes', { exact: true }).fill('Original text checked against the uploaded research photograph.');
+  await page.getByText('Edit scholarly review', { exact: true }).click();
   await page.getByRole('combobox', { name: 'Review status', exact: true }).selectOption('reviewed');
   await page.getByRole('button', { name: 'Save review', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Review saved.' })).toBeVisible();

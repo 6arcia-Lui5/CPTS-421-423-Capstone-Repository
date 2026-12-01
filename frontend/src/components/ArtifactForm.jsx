@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Link } from "react-router";
 import { recordFields } from "./recordFields";
 import ArtifactImage from "./ArtifactImage";
@@ -58,6 +58,21 @@ export default function ArtifactForm({ record, onSubmit, pending, error, submitL
     .filter(field => !field.key.startsWith("inscription"))
     .map(field => [field.key, record?.[field.key] ?? (field.type === "checkbox" ? (record ? null : false) : "")])));
   const [entries, setEntries] = useState(() => (record?.inscriptions || []).map(entry => ({ ...entry, clientKey: entry.id })));
+  const [section, setSection] = useState(0);
+  const formRef = useRef(null);
+  function visit(index) {
+    setSection(index);
+    requestAnimationFrame(() => formRef.current?.querySelector(`#record-section-${index} legend`)?.focus());
+  }
+  function revealInvalid(event) {
+    const target = event.target;
+    const group = target.closest("[data-record-section]");
+    if (!group?.hidden) return;
+    event.preventDefault();
+    if (formRef.current?.querySelector("input:invalid, select:invalid, textarea:invalid") !== target) return;
+    setSection(Number(group.dataset.recordSection));
+    requestAnimationFrame(() => { target.focus(); target.reportValidity(); });
+  }
   const [preview, setPreview] = useState(null);
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [draftMode, setDraftMode] = useState(() => hasIncompleteMetadata(record));
@@ -83,7 +98,7 @@ export default function ArtifactForm({ record, onSubmit, pending, error, submitL
         : <input {...common} type={type} {...(type === 'number' ? { min: -1000000, max: 1000000, step: 1 } : {})} className="input input-bordered w-full" placeholder={placeholder} />}
     </div>;
   };
-  return <form className="space-y-8" onSubmit={async event => {
+  return <form ref={formRef} className="catalog-editor space-y-6" onInvalidCapture={revealInvalid} onSubmit={async event => {
     event.preventDefault();
     try {
       await onSubmit({ ...prepareRecordDraft(values, draftMode), ...(Number.isInteger(expectedRevision) ? { expectedRevision } : {}), inscriptions: entries.map(entry => prepareInscriptionDraft(entry, draftMode)) });
@@ -93,13 +108,23 @@ export default function ArtifactForm({ record, onSubmit, pending, error, submitL
     {error && <div role="alert" className="alert alert-error block space-y-2"><p>{error.response?.data?.error || "Could not save this artifact. Your entries are still here; check your connection and try again."}</p>
       {error.response?.status === 409 && <p>Your unsaved entries are still here. <Link to={cancelTo} target="_blank" rel="noopener noreferrer" className="link">Open the latest saved record</Link>, then copy any changes you need before reloading this editor.</p>}
     </div>}
-    <fieldset disabled={pending} className="space-y-8 min-w-0">
-      <div className="rounded-xl border border-base-300 p-4 space-y-2">
+    <div className="editor-layout"><nav className="editor-nav" aria-label="Record sections">
+      <label className="editor-mobile">Record section
+        <select value={section} onChange={event => visit(Number(event.target.value))}>
+          {groups.map(([title], i) => <option key={title} value={i}>{title}</option>)}<option value={-1}>All sections</option>
+        </select>
+      </label>
+      <div className="editor-rail"><p>Record sections</p>{groups.map(([title], i) =>
+        <button key={title} type="button" aria-current={section === i ? "step" : undefined} onClick={() => visit(i)}>{title}</button>)}
+        <button type="button" aria-pressed={section === -1} onClick={() => setSection(-1)}>Show all sections</button>
+      </div>
+    </nav><fieldset disabled={pending} className="space-y-5 min-w-0">
+      <div className="catalog-note space-y-2">
         <label className="flex items-center gap-3"><input type="checkbox" className="checkbox checkbox-sm" checked={draftMode} onChange={event => setDraftMode(event.target.checked)} />Save as a draft with incomplete metadata</label>
         <p className="text-sm text-base-content/70">Keep unknown details blank. A draft needs an item name and original text for any inscription entries. Unknown language, script and physical markings can be completed during research.</p>
       </div>
-      {groups.map(([title, keys]) => <fieldset key={title} className="min-w-0 border-t border-base-300 pt-5">
-        <legend className="pr-3 text-lg font-semibold">{title}</legend>
+      {groups.map(([title, keys], index) => <fieldset key={title} id={`record-section-${index}`} data-record-section={index} hidden={section !== -1 && section !== index} className="min-w-0">
+        <legend tabIndex={-1} className="section-heading mb-4">{title}</legend>
         <div className="grid gap-4 sm:grid-cols-2">{keys.map(key => renderField(fieldsByKey.get(key)))}</div>
         {title === "Inscriptions" && <div className="space-y-5 mt-4">
           <button type="button" className="btn btn-outline btn-sm" aria-expanded={transcribeOpen} aria-controls="photo-transcription-panel" onClick={() => setTranscribeOpen(open => !open)}>Transcribe a photo</button>
@@ -142,9 +167,10 @@ export default function ArtifactForm({ record, onSubmit, pending, error, submitL
         </div>}
       </fieldset>)}
       <div className="flex flex-wrap gap-3 border-t border-base-300 pt-5">
-        <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Saving..." : submitLabel}</button>
+        {section >= 0 && section < groups.length - 1 && <button type="button" className="btn btn-primary" onClick={() => visit(section + 1)}>Continue to {groups[section + 1][0].toLowerCase()} →</button>}
+        <button type="submit" className={section < 0 || section === groups.length - 1 ? "btn btn-primary" : "btn btn-outline"} disabled={pending}>{pending ? "Saving..." : submitLabel}</button>
         <Link className="btn btn-ghost" to={cancelTo}>Cancel</Link>
       </div>
-    </fieldset>
+    </fieldset></div>
   </form>;
 }

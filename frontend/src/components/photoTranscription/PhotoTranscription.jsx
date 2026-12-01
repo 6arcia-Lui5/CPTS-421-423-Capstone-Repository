@@ -197,7 +197,7 @@ export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
     }
   }
 
-  return <div className="space-y-4 mt-4" onKeyDown={event => {
+  return <div className="photo-workbench space-y-4 mt-4" onKeyDown={event => {
     // Editing draft metadata or crop coordinates must not submit the artifact.
     if (event.key === 'Enter' && event.target.tagName === 'INPUT' && event.target.type !== 'file') event.preventDefault();
   }}>
@@ -259,13 +259,13 @@ export default function PhotoTranscription({ onAdd, full, imageSourceUrl }) {
         </div>
         {busy && <div role="status"><p>{progress.status || 'Loading recognition'}{progress.progress === null ? '...' : `: ${Math.round(Math.max(0, Math.min(1, progress.progress || 0)) * 100)}%`}</p><progress className="progress w-full" max="1" value={progress.progress ?? undefined} aria-label="Transcription progress" /></div>}
         {draft && <fieldset className="min-w-0 space-y-3">
-          <legend className="font-semibold mb-2">Draft reading</legend>
+          <legend className="section-heading">Draft reading</legend>
           {draft.evidence && <p className="font-medium">{readingStatus(draft.evidence.review?.status)}</p>}
           <label className="block">Original inscription text
             <textarea {...originalTextInput} className="textarea textarea-bordered w-full min-h-40 mt-1" maxLength={10000} value={draft.content} onChange={event => setDraft(current => ({ ...current, content: event.target.value }))} />
           </label>
           {draft.evidence && <div className="space-y-2">
-            <details>
+            <details open={draft.evidence.review?.status === "readers_disagree"}>
               <summary className="cursor-pointer text-sm underline underline-offset-4">Compare readings</summary>
               <div className="space-y-3 mt-3">
                 {draft.evidence.readings?.map((reading, index) => <AlternativeReading key={index} reading={reading} onUse={() => setDraft(current => ({ ...current, content: fitPhotoReading(reading.text), selectedReadingKind: reading.kind }))} />)}

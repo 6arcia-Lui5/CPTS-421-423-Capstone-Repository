@@ -4,9 +4,8 @@ import { Link } from "react-router";
 import { useCollectionMutation, useResearchCollections } from "../../../hooks/useResearchCatalog";
 import { downloadResearchRecords, researchError } from "../../../lib/researchApi";
 import { QueryError, CatalogPagination, CatalogSort } from "./CatalogFeedback";
-import RecordMetadata from "./RecordMetadata";
-import ResearchImage from "../ResearchImage";
-import RecordLink from "../RecordLink";
+
+import ArtifactRow from "./ArtifactRow";
 
 function SelectionActions({ ids, params, onDone }) {
   const { userId } = useAuth();
@@ -83,16 +82,11 @@ export default function CatalogResults({ query, params, update, collection, isOw
     {items.length ? <>
       <SelectionActions ids={selected} params={params} onDone={() => setSelected([])} />
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={items.every(record => selected.includes(record.id))} onChange={event => setSelected(event.target.checked ? items.map(record => record.id) : [])} />Select all records on this page</label>
-      <div className="flex flex-col gap-3">{items.map(record => <div key={record.id} className="card bg-base-200 shadow-sm"><div className="card-body p-4">
-        <div className="flex items-start gap-3"><input type="checkbox" className="checkbox checkbox-sm mt-1 shrink-0" aria-label={`Select ${record.itemName}`} checked={selected.includes(record.id)} onChange={event => setSelected(previous => event.target.checked ? [...previous, record.id] : previous.filter(id => id !== record.id))} /><RecordLink id={record.id} aria-label={`View photograph of ${record.itemName}`} className="shrink-0"><ResearchImage record={record} className="w-16 h-20 sm:w-24 sm:h-24 object-contain rounded-lg bg-base-100" /></RecordLink><div className="flex-1 min-w-0">
-          <h3 className="card-title text-base"><RecordLink className="link-hover" id={record.id}>{record.itemName}</RecordLink></h3>
-          {record.objectType?.name ? <span className="badge badge-outline badge-sm mt-1">{record.objectType.name}</span> : null}
-          {record.museumDescription ? <p className="text-sm text-base-content/60 line-clamp-2 my-2">{record.museumDescription}</p> : null}
-          <p className="text-sm text-base-content/80">{record.museumName}</p>
-          <details className="mt-2"><summary className="cursor-pointer text-sm">Record details</summary><div className="mt-2"><RecordMetadata record={record} /></div></details>
-          <div className="card-actions justify-end mt-2"><RecordLink id={record.id} className="btn btn-ghost btn-xs">View</RecordLink>{isOwner ? <button className="btn btn-ghost btn-xs text-error" disabled={remove.isPending} onClick={() => detach(record)}>Remove from collection</button> : null}</div>
-        </div></div>
-      </div></div>)}</div>
+      <div className="artifact-index">{items.map(record =>
+        <ArtifactRow key={record.id} record={record}
+          selection={<input type="checkbox" className="checkbox checkbox-sm" aria-label={`Select ${record.itemName}`} checked={selected.includes(record.id)} onChange={event => setSelected(previous => event.target.checked ? [...previous, record.id] : previous.filter(id => id !== record.id))} />}
+          actions={isOwner && <button className="btn btn-ghost btn-xs text-error" disabled={remove.isPending} onClick={() => detach(record)}>Remove from collection</button>} />
+      )}</div>
     </> : <div className="card bg-base-200"><div className="card-body"><p>{collection ? "This collection has no records matching these filters. Search the catalog to add records to your collections." : "No records match these filters. Try a broader query or clear the filters."}</p>{collection && isOwner ? <Link to="/search" className="link">Find records to add</Link> : null}</div></div>}
     {actionError ? <p role="alert" className="text-error">{actionError}</p> : null}
     <CatalogPagination data={query.data} params={params} update={update} />

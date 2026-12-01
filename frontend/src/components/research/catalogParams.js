@@ -40,3 +40,12 @@ export function formatYear(year) {
   if (year === undefined || year === null || year === "") return "";
   return Number(year) < 0 ? `${Math.abs(Number(year))} BCE` : `${Number(year)} CE`;
 }
+
+export function catalogDate(item) {
+  const published = item.dateCulturePeriod || item.dateLabel;
+  if (published?.trim()) return published;
+  if (item.dateStart == null && item.dateEnd == null) return "Date unrecorded";
+  if (item.dateStart == null) return `By ${formatYear(item.dateEnd)}`;
+  if (item.dateEnd == null) return `From ${formatYear(item.dateStart)}`;
+  return item.dateStart === item.dateEnd ? formatYear(item.dateStart) : `${formatYear(item.dateStart)} – ${formatYear(item.dateEnd)}`;
+}
